@@ -127,17 +127,17 @@ struct RootView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("The teleprompter")
+                        Text("会跟随你的")
                             .font(.system(size: 17, weight: .medium))
                             .lineLimit(1)
-                        Text("that follows you")
+                        Text("提词器")
                             .font(.system(size: 17, weight: .medium))
                             .lineLimit(1)
                     }
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("The teleprompter that follows you")
+                        .accessibilityLabel("会跟随你的提词器")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -174,7 +174,7 @@ struct RootView: View {
     }
 
     private var headerTagline: some View {
-        Text("The teleprompter that follows you")
+        Text("会跟随你的提词器")
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
     }
@@ -188,17 +188,17 @@ struct RootView: View {
                 .frame(width: 38, height: 38)
         }
         .buttonStyle(.glass)
-        .accessibilityLabel("Settings")
+        .accessibilityLabel("设置")
         .accessibilityIdentifier("settingsButton")
     }
 
     private var editorPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Script", systemImage: "text.alignleft")
+                Label("稿子", systemImage: "text.alignleft")
                     .font(.headline)
                 Spacer()
-                Text("\(model.normalizedScript.words.count) words")
+                Text("\(model.normalizedScript.words.count) 字")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
 
@@ -217,7 +217,7 @@ struct RootView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Edit script full screen")
+                .accessibilityLabel("全屏编辑稿子")
                 .accessibilityIdentifier("expandScriptEditorButton")
             }
 
@@ -234,13 +234,13 @@ struct RootView: View {
             BracketHighlightingTextEditor(
                 text: $model.script,
                 isFocused: $isInlineScriptEditorFocused,
-                accessibilityLabel: "Script",
+                accessibilityLabel: "稿子",
                 accessibilityIdentifier: "scriptEditor"
             )
                 .padding(2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Text("Use [brackets] for stage directions. Textream displays them but skips them while following your voice.")
+            Text("用 [方括号] 标注舞台提示。Textream 会显示它们，但在跟随朗读时会跳过。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -258,7 +258,7 @@ struct RootView: View {
 
     private var setupPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Picker("Session", selection: $model.sessionMode) {
+            Picker("模式", selection: $model.sessionMode) {
                 ForEach(SessionMode.allCases) { mode in
                     Label(mode.label, systemImage: mode.icon).tag(mode)
                 }
@@ -267,7 +267,7 @@ struct RootView: View {
             .accessibilityIdentifier("sessionModePicker")
 
             VStack(alignment: .leading, spacing: 9) {
-                Text("FOLLOW MODE")
+                Text("跟随方式")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
 
@@ -288,10 +288,10 @@ struct RootView: View {
             if model.followMode != .wordTracking {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("Speed")
+                        Text("速度")
                             .font(.subheadline.weight(.semibold))
                         Spacer()
-                        Text(String(format: "%.1f words/s", model.scrollSpeed))
+                        Text(String(format: "%.1f 字/秒", model.scrollSpeed))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -303,7 +303,7 @@ struct RootView: View {
 
             Toggle(isOn: $model.cameraEnabled) {
                 Label(
-                    model.sessionMode == .record ? "Camera required for recording" : "Show camera behind prompt",
+                    model.sessionMode == .record ? "录制需要使用相机" : "在提词后显示相机画面",
                     systemImage: model.cameraEnabled ? "camera.fill" : "camera"
                 )
                 .font(.subheadline.weight(.medium))
@@ -318,7 +318,7 @@ struct RootView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle(isOn: $model.mirrorEnabled) {
                         Label(
-                            "Mirror in landscape",
+                            "横屏时镜像",
                             systemImage: "arrow.left.and.right"
                         )
                         .font(.subheadline.weight(.medium))
@@ -327,7 +327,7 @@ struct RootView: View {
                     .accessibilityIdentifier("mirrorModeToggle")
 
                     if model.mirrorEnabled {
-                        Picker("Mirror axis", selection: $model.mirrorAxis) {
+                        Picker("镜像方向", selection: $model.mirrorAxis) {
                             ForEach(PromptMirrorAxis.allCases) { axis in
                                 Text(axis.label).tag(axis)
                             }
@@ -335,7 +335,7 @@ struct RootView: View {
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("mirrorAxisPicker")
 
-                        Text("Rotate to landscape for teleprompter glass. Prompt controls stay readable on the device.")
+                        Text("旋转到横屏即可配合提词器玻璃使用。设备上的提词控制仍保持可读。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -433,8 +433,8 @@ struct RootView: View {
     }
 
     private var startSessionLabel: String {
-        if model.sessionMode == .record { return "Open Camera" }
-        return model.mirrorEnabled ? "Start Mirror Mode" : "Start Prompter"
+        if model.sessionMode == .record { return "打开相机" }
+        return model.mirrorEnabled ? "开始镜像模式" : "开始提词"
     }
 
     @ViewBuilder
@@ -505,7 +505,7 @@ private struct ExpandedScriptEditor: View {
                 BracketHighlightingTextEditor(
                     text: $draft,
                     isFocused: $isEditorFocused,
-                    accessibilityLabel: "Script",
+                    accessibilityLabel: "稿子",
                     accessibilityIdentifier: "expandedScriptEditor"
                 )
                 .scrollDismissesKeyboard(.interactively)
@@ -514,11 +514,11 @@ private struct ExpandedScriptEditor: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
                 .background(AppBackground().ignoresSafeArea())
-                .navigationTitle("Edit Script")
+                .navigationTitle("编辑稿子")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") {
+                        Button("完成") {
                             commitDraft()
                             dismiss()
                         }
@@ -527,7 +527,7 @@ private struct ExpandedScriptEditor: View {
 
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
-                        Button("Done") { isEditorFocused = false }
+                        Button("完成") { isEditorFocused = false }
                     }
                 }
         }
