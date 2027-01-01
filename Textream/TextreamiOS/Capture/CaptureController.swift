@@ -56,7 +56,7 @@ enum CaptureVideoResolution: Int, CaseIterable, Identifiable, Hashable {
     var id: Int { rawValue }
     var label: String { "\(rawValue)P" }
 
-    var dimensions: (width: Int32, height: Int32) {
+    nonisolated var dimensions: (width: Int32, height: Int32) {
         switch self {
         case .p720: (1280, 720)
         case .p1080: (1920, 1080)
@@ -64,7 +64,7 @@ enum CaptureVideoResolution: Int, CaseIterable, Identifiable, Hashable {
     }
 
     /// Session preset used when no device format matches `dimensions`.
-    var fallbackPreset: AVCaptureSession.Preset {
+    nonisolated var fallbackPreset: AVCaptureSession.Preset {
         switch self {
         case .p720: .hd1280x720
         case .p1080: .high
@@ -808,7 +808,7 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
     ) {
         let target = resolution.dimensions
         let candidates = device.formats.filter { format in
-            let dimensions = CMFormatDescriptionGetDimensions(format.formatDescription)
+            let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
             return dimensions.width == target.width
                 && dimensions.height == target.height
                 && format.videoSupportedFrameRateRanges.contains {
@@ -817,9 +817,9 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         }
         let format = candidates.min { first, second in
             let firstRate = first.videoSupportedFrameRateRanges
-                .map(\.maxFrameRate).max() ?? 0
+                .map { $0.maxFrameRate }.max() ?? 0
             let secondRate = second.videoSupportedFrameRateRanges
-                .map(\.maxFrameRate).max() ?? 0
+                .map { $0.maxFrameRate }.max() ?? 0
             return firstRate < secondRate
         }
         guard let format else {
