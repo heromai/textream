@@ -10,8 +10,8 @@ enum SessionMode: String, CaseIterable, Identifiable, Codable {
 
     var label: String {
         switch self {
-        case .read: "Read"
-        case .record: "Record"
+        case .read: "提词"
+        case .record: "录制"
         }
     }
 
@@ -32,25 +32,25 @@ enum FollowMode: String, CaseIterable, Identifiable, Codable {
 
     var label: String {
         switch self {
-        case .wordTracking: "Word Tracking"
-        case .classic: "Classic"
-        case .voiceActivated: "Voice-Activated"
+        case .wordTracking: "逐字跟随"
+        case .classic: "匀速滚动"
+        case .voiceActivated: "声控滚动"
         }
     }
 
     var shortLabel: String {
         switch self {
-        case .wordTracking: "Follow"
-        case .classic: "Auto"
-        case .voiceActivated: "Voice"
+        case .wordTracking: "跟随"
+        case .classic: "匀速"
+        case .voiceActivated: "声控"
         }
     }
 
     var description: String {
         switch self {
-        case .wordTracking: "Follows and highlights the words you say."
-        case .classic: "Scrolls at a constant speed without the microphone."
-        case .voiceActivated: "Scrolls while you speak and pauses in silence."
+        case .wordTracking: "跟随并高亮你正在读的字词。"
+        case .classic: "以固定速度滚动，不使用麦克风。"
+        case .voiceActivated: "说话时滚动，停顿时暂停。"
         }
     }
 
@@ -73,15 +73,15 @@ enum PromptReadingPosition: String, CaseIterable, Identifiable, Codable {
 
     var label: String {
         switch self {
-        case .nearCamera: "Near Camera"
-        case .center: "Center"
+        case .nearCamera: "靠近镜头"
+        case .center: "居中"
         }
     }
 
     var description: String {
         switch self {
-        case .nearCamera: "Keeps the active line near the front camera for more natural eye contact."
-        case .center: "Keeps the active line in the center of the screen."
+        case .nearCamera: "让当前行靠近前置镜头，眼神更自然。"
+        case .center: "让当前行保持在屏幕中央。"
         }
     }
 }
@@ -95,17 +95,17 @@ enum PromptMirrorAxis: String, CaseIterable, Identifiable, Codable {
 
     var label: String {
         switch self {
-        case .horizontal: "Horizontal"
-        case .vertical: "Vertical"
-        case .both: "Both"
+        case .horizontal: "水平"
+        case .vertical: "垂直"
+        case .both: "双向"
         }
     }
 
     var description: String {
         switch self {
-        case .horizontal: "Flips left to right for standard teleprompter glass."
-        case .vertical: "Flips top to bottom."
-        case .both: "Flips both axes."
+        case .horizontal: "左右翻转，适用于标准提词器玻璃。"
+        case .vertical: "上下翻转。"
+        case .both: "两个方向都翻转。"
         }
     }
 
@@ -159,10 +159,10 @@ enum PromptFontFamily: String, CaseIterable, Identifiable, Codable {
 
     var label: String {
         switch self {
-        case .sans: "Sans"
-        case .serif: "Serif"
-        case .mono: "Mono"
-        case .dyslexia: "Dyslexia"
+        case .sans: "无衬线"
+        case .serif: "衬线"
+        case .mono: "等宽"
+        case .dyslexia: "阅读障碍友好"
         }
     }
 
@@ -207,7 +207,14 @@ enum PromptFontSize: String, CaseIterable, Identifiable, Codable {
     case xl
 
     var id: String { rawValue }
-    var label: String { rawValue.uppercased() }
+    var label: String {
+        switch self {
+        case .xs: "特小"
+        case .sm: "小"
+        case .lg: "大"
+        case .xl: "特大"
+        }
+    }
 
     /// Fullscreen iPhone sizes corresponding to the four macOS size presets.
     var pointSize: CGFloat {
@@ -230,7 +237,16 @@ enum PromptColorPreset: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
-    var label: String { rawValue.capitalized }
+    var label: String {
+        switch self {
+        case .white: "白色"
+        case .yellow: "黄色"
+        case .green: "绿色"
+        case .blue: "蓝色"
+        case .pink: "粉色"
+        case .orange: "橙色"
+        }
+    }
 
     var uiColor: UIColor {
         switch self {
@@ -253,7 +269,14 @@ enum CueBrightness: String, CaseIterable, Identifiable, Codable {
     case bright
 
     var id: String { rawValue }
-    var label: String { rawValue.capitalized }
+    var label: String {
+        switch self {
+        case .dim: "暗淡"
+        case .low: "较暗"
+        case .medium: "适中"
+        case .bright: "明亮"
+        }
+    }
 
     var unreadOpacity: Double {
         switch self {
