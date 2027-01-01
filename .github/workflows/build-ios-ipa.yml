@@ -7,15 +7,17 @@ on:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Select Xcode 27.2
+      - name: Select latest Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_27.2.app
+          ls /Applications | grep -i xcode || true
+          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$LATEST" ]; then sudo xcode-select -s "$LATEST"; fi
           xcodebuild -version
 
       - name: Build TextreamiOS (unsigned)
