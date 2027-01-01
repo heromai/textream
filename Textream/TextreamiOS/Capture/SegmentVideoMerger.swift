@@ -26,6 +26,22 @@ enum SegmentVideoMerger {
     ) async throws -> URL {
         guard !segmentURLs.isEmpty else { throw SegmentMergeError.noSegments }
 
+        // Freshly recorded segment movies report indefinite duration
+        // (asset/track both nan), so first re-export each segment to a
+        // normalized movie whose duration is readable, then merge those.
+        var normalizedURLs: [URL] = []
+        defer { normalizedURLs.forEach { try? FileManager.default.removeItem(at: $0) } }
+        var effectiveURLs: [URL] = []
+        for url in segmentURLs {
+            if let normalized = try? await normalizeSegment(at: url) {
+                normalizedURLs.append(normalized)
+                effectiveURLs.append(normalized)
+            } else {
+                effectiveURLs.append(url)
+            }
+        }
+        let segmentURLs = effectiveURLs
+
         let composition = AVMutableComposition()
         guard let compositionVideoTrack = composition.addMutableTrack(
             withMediaType: .video,
@@ -124,6 +140,36 @@ enum SegmentVideoMerger {
             )
         }
         await onProgress(1)
+        return outputURL
+    }
+
+    /// Re-exports one segment so its container carries a finite duration.
+    private nonisolated static func normalizeSegment(at url: URL) async throws -> URL {
+        let asset = AVURLAsset(
+            url: url,
+            options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]
+        )
+        let outputURL = try CaptureController.segmentRecordingsDirectory()
+            .appendingPathComponent("Textream-normalized-\(UUID().uuidString)")
+            .appendingPathExtension("mov")
+        guard let exportSession = AVAssetExportSession(
+            asset: asset,
+            presetName: AVAssetExportPresetPassthrough
+        ) else {
+            throw SegmentMergeError.exportFailed("无法创建段落导出任务。")
+        }
+        exportSession.outputURL = outputURL
+        exportSession.outputFileType = .mov
+        exportSession.exportAsynchronously {}
+        while exportSession.status == .waiting || exportSession.status == .exporting {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard exportSession.status == .completed else {
+            try? FileManager.default.removeItem(at: outputURL)
+            throw SegmentMergeError.exportFailed(
+                exportSession.error?.localizedDescription ?? "段落导出未完成。"
+            )
+        }
         return outputURL
     }
 }
