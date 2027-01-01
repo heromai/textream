@@ -176,19 +176,16 @@ final class PromptSessionController {
             && canStartPrompt
     }
 
-    /// Total recorded time: finished chunks plus the chunk in progress.
-    /// Durations come from the recording timer, never from file metadata
-    /// (recorded files report nan duration).
+    /// Elapsed time of the current one-take recording.
     var totalRecordedDuration: TimeInterval {
-        recordedChunkDuration
-            + (captureController.isRecording
-                ? captureController.elapsedRecordingTime : 0)
+        captureController.isRecording
+            ? captureController.elapsedRecordingTime : 0
     }
 
     var hasRecordedChunks: Bool { !recordedChunkURLs.isEmpty }
 
-    var canToggleRecordPause: Bool {
-        guard configuration.sessionMode == .record, !isFinishingRecording else {
+    var canToggleOneTakeRecording: Bool {
+        guard configuration.sessionMode == .record else {
             return false
         }
         if captureController.isRecording {
@@ -226,23 +223,17 @@ final class PromptSessionController {
     }
 
     var statusText: String {
-        if isFinishingRecording {
-            return "正在合并保存… \(Int(finishRecordingProgress * 100))%"
-        }
-        if isExportingSegments {
-            return "正在导出保存… \(Int(segmentExportProgress * 100))%"
-        }
         if captureController.isSaving { return "正在保存到相册…" }
         if captureController.recordingState == .starting { return "正在准备录制…" }
-        if captureController.recordingState == .stopping { return "正在暂停…" }
+        if captureController.recordingState == .stopping { return "正在结束…" }
         if captureController.isActivelyRecording {
             return "录制中 \(Self.durationString(totalRecordedDuration))"
         }
         if !isPrepared { return preparationMessage }
         if configuration.sessionMode == .record, !isPromptRunning {
             if captureController.canRetrySave { return "录制待保存" }
-            if hasRecordedChunks {
-                return "已暂停 · 已录 \(Self.durationString(totalRecordedDuration))"
+            if captureController.lastSavedMessage != nil {
+                return "已保存到相册"
             }
             return canRecord ? "待开始" : "录制不可用"
         }
@@ -299,6 +290,28 @@ final class PromptSessionController {
 
     func toggleReadPause() {
         isPromptRunning ? pausePrompt() : startPrompt()
+    }
+
+    /// One-take recording: volume button and red button share this.
+    /// First press starts recording + prompt; second press stops and
+    /// saves straight to Photos via CaptureController's native path.
+    func toggleOneTakeRecording() async {
+        guard configuration.sessionMode == .record else { return }
+        if captureController.isRecording {
+            pausePrompt()
+            captureController.onRecordingFinished = nil
+            captureController.stopRecording()
+            resetPromptToStart()
+            return
+        }
+        guard canRecord else { return }
+        recordingMessage = nil
+        recordingErrorMessage = nil
+        captureController.onRecordingFinished = nil
+        let started = await captureController.startRecording()
+        if started {
+            startPrompt()
+        }
     }
 
     /// Volume button / start-pause button: starts recording a new chunk
