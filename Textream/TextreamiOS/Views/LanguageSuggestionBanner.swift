@@ -32,10 +32,10 @@ struct LanguageSuggestionBanner: View {
                 }
             }
 
-            Button("Use \(suggestion.languageName)", action: onUse)
+            Button("改用\(suggestion.languageName)", action: onUse)
                 .buttonStyle(.glassProminent)
                 .controlSize(.small)
-                .accessibilityHint("Changes Word Tracking to \(suggestion.localeName)")
+                .accessibilityHint("将逐字跟随的语言改为\(suggestion.localeName)")
         }
         .padding(12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -54,9 +54,9 @@ struct LanguageSuggestionBanner: View {
 
     private var suggestionText: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("This script looks like \(suggestion.languageName).")
+            Text("这篇稿子看起来是\(suggestion.languageName)。")
                 .font(.subheadline.weight(.semibold))
-            Text("Word Tracking is currently set to \(currentLocaleName).")
+            Text("逐字跟随当前设置为\(currentLocaleName)。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -73,6 +73,6 @@ struct LanguageSuggestionBanner: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .accessibilityLabel("Dismiss language suggestion")
+        .accessibilityLabel("关闭语言建议")
     }
 }
