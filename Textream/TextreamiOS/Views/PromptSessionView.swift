@@ -1,5 +1,4 @@
 import AVFoundation
-import AVKit
 import SwiftUI
 
 struct PromptSessionView: View {
@@ -271,16 +270,6 @@ struct PromptSessionView: View {
                 OuterDisplayPromptView(controller: controller, settings: displaySettings)
             }
         )
-        // Volume buttons toggle recording like the stock Camera app.
-        .background(
-            VolumeButtonCaptureView(
-                isEnabled: controller.configuration.sessionMode == .record
-                    && isPromptSessionVisible
-                    && !isShowingSavedRecordings
-            ) {
-                Task { await controller.toggleRecording() }
-            }
-        )
         .onChange(of: displaySettings) { _, settings in
             onDisplaySettingsChanged(settings)
         }
@@ -345,7 +334,13 @@ struct PromptSessionView: View {
     @ViewBuilder
     private var stageBackground: some View {
         if controller.showsCamera, controller.captureController.isCameraAvailable {
-            CameraPreview(controller: controller.captureController)
+            CameraPreview(
+                controller: controller.captureController,
+                captureButtonEnabled: controller.configuration.sessionMode == .record
+                    && isPromptSessionVisible
+                    && !isShowingSavedRecordings,
+                onCaptureButton: { Task { await controller.toggleRecording() } }
+            )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
                 .accessibilityIdentifier("cameraPreview")
@@ -1152,44 +1147,3 @@ private struct RecordSideControlSymbol: View {
 }
 
 
-/// Bridges AVCaptureEventInteraction (iOS 17.2+) into SwiftUI so the volume
-/// buttons toggle recording like the stock Camera app. Primary is volume
-/// down, secondary is volume up; both trigger the same action. The SwiftUI
-/// onCameraCaptureEvent modifier crashed on entry, so this uses UIKit.
-private struct VolumeButtonCaptureView: UIViewRepresentable {
-    let isEnabled: Bool
-    let action: () -> Void
-
-    final class Coordinator {
-        var interaction: AVCaptureEventInteraction?
-        var action: () -> Void = {}
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        let coordinator = context.coordinator
-        coordinator.action = action
-        let interaction = AVCaptureEventInteraction(
-            primary: { event in
-                guard event.phase == .ended else { return }
-                coordinator.action()
-            },
-            secondary: { event in
-                guard event.phase == .ended else { return }
-                coordinator.action()
-            }
-        )
-        interaction.isEnabled = isEnabled
-        coordinator.interaction = interaction
-        view.addInteraction(interaction)
-        return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.action = action
-        context.coordinator.interaction?.isEnabled = isEnabled
-    }
-}
