@@ -85,6 +85,16 @@ final class PromptSessionController {
     private(set) var segmentMessage: String?
     private(set) var segmentErrorMessage: String?
 
+    // Pause/resume chunk recording (record mode): volume button or the
+    // start/pause button toggles recording; each pause stores one chunk
+    // file, and finishing merges all chunks into a single video.
+    private(set) var recordedChunkURLs: [URL] = []
+    private(set) var recordedChunkDuration: TimeInterval = 0
+    private(set) var isFinishingRecording = false
+    private(set) var finishRecordingProgress: Double = 0
+    private(set) var recordingMessage: String?
+    private(set) var recordingErrorMessage: String?
+
     @ObservationIgnored private var progressTimer: Timer?
     @ObservationIgnored private var lastTickTime: TimeInterval?
     @ObservationIgnored private var wasRunningBeforeManualScroll = false
@@ -93,12 +103,12 @@ final class PromptSessionController {
 
     init(configuration: PromptSessionConfiguration) {
         self.configuration = configuration
-        let splitSegments = configuration.sessionMode == .record
-            ? Self.splitScriptIntoSegments(configuration.script)
-            : []
-        let activeSegments = splitSegments.count >= 2 ? splitSegments : []
-        segments = activeSegments
-        prompt = activeSegments.first?.prompt ?? PromptScript(configuration.script)
+        // Segment recording was retired in favour of pause/resume chunks:
+        // the whole script is always prompted as one piece, blank lines
+        // no longer split it. `segments` stays empty, so the segment code
+        // below is dormant.
+        segments = []
+        prompt = PromptScript(configuration.script)
         showsCamera = configuration.usesCamera
         let initialScrollSpeed = min(
             PromptScrollSpeedAdjustment.maximumSpeed,
@@ -160,8 +170,41 @@ final class PromptSessionController {
             && !captureController.isSwitchingCamera
             && !captureController.canRetrySave
             && !isExportingSegments
-            && !(isSegmentMode && (currentSegment?.isRecorded ?? false))
+            && !isFinishingRecording
+            && !captureController.isApplyingVideoResolution
             && canStartPrompt
+    }
+
+    /// Total recorded time: finished chunks plus the chunk in progress.
+    /// Durations come from the recording timer, never from file metadata
+    /// (recorded files report nan duration).
+    var totalRecordedDuration: TimeInterval {
+        recordedChunkDuration
+            + (captureController.isRecording
+                ? captureController.elapsedRecordingTime : 0)
+    }
+
+    var hasRecordedChunks: Bool { !recordedChunkURLs.isEmpty }
+
+    var canToggleRecordPause: Bool {
+        guard configuration.sessionMode == .record, !isFinishingRecording else {
+            return false
+        }
+        if captureController.isRecording {
+            return captureController.recordingState == .starting
+                || captureController.recordingState == .recording
+        }
+        return canRecord
+    }
+
+    var canFinishRecording: Bool {
+        configuration.sessionMode == .record
+            && !isFinishingRecording
+            && (captureController.isRecording || hasRecordedChunks)
+    }
+
+    var canRestartRecording: Bool {
+        configuration.sessionMode == .record && !isFinishingRecording
     }
 
     var canStartPrompt: Bool {
@@ -175,30 +218,35 @@ final class PromptSessionController {
     }
 
     var errorMessage: String? {
-        captureController.errorMessage ?? speechFollower.errorMessage ?? segmentErrorMessage
+        captureController.errorMessage
+            ?? speechFollower.errorMessage
+            ?? recordingErrorMessage
+            ?? segmentErrorMessage
     }
 
     var statusText: String {
+        if isFinishingRecording {
+            return "正在合并保存… \(Int(finishRecordingProgress * 100))%"
+        }
         if isExportingSegments {
             return "正在导出保存… \(Int(segmentExportProgress * 100))%"
         }
         if captureController.isSaving { return "正在保存到相册…" }
         if captureController.recordingState == .starting { return "正在准备录制…" }
-        if captureController.recordingState == .stopping { return "正在结束录制…" }
+        if captureController.recordingState == .stopping { return "正在暂停…" }
         if captureController.isActivelyRecording {
-            return Self.durationString(captureController.elapsedRecordingTime)
+            return "录制中 \(Self.durationString(totalRecordedDuration))"
         }
         if !isPrepared { return preparationMessage }
+        if configuration.sessionMode == .record, !isPromptRunning {
+            if captureController.canRetrySave { return "录制待保存" }
+            if hasRecordedChunks {
+                return "已暂停 · 已录 \(Self.durationString(totalRecordedDuration))"
+            }
+            return canRecord ? "待开始" : "录制不可用"
+        }
         if isFinished { return "稿子读完了" }
         if !isPromptRunning {
-            if configuration.sessionMode == .record {
-                if captureController.canRetrySave { return "录制待保存" }
-                if allSegmentsRecorded { return "全部段落已录完，点完成保存" }
-                if isSegmentMode, currentSegment?.isRecorded == true {
-                    return "本段已录，可重录或去下一段"
-                }
-                return canRecord ? "可以开始录制" : "录制不可用"
-            }
             return "已暂停"
         }
         switch configuration.followMode {
@@ -252,33 +300,157 @@ final class PromptSessionController {
         isPromptRunning ? pausePrompt() : startPrompt()
     }
 
-    func toggleRecording() async {
-        guard configuration.sessionMode == .record else { return }
+    /// Volume button / start-pause button: starts recording a new chunk
+    /// and resumes the prompt, or pauses both and stores the chunk.
+    /// Repeatable indefinitely until finish or restart.
+    func toggleRecordPause() async {
+        guard configuration.sessionMode == .record, !isFinishingRecording else {
+            return
+        }
         if captureController.isRecording {
-            captureController.stopRecording()
             pausePrompt()
+            captureController.stopRecording()
+            return
+        }
+        guard canRecord else { return }
+        recordingMessage = nil
+        recordingErrorMessage = nil
+        captureController.onRecordingFinished = { [weak self] url, duration in
+            // CaptureController invokes this on the main actor.
+            MainActor.assumeIsolated {
+                self?.appendRecordedChunk(url: url, duration: duration)
+            }
+        }
+        let started = await captureController.startRecording()
+        if started {
+            startPrompt()
         } else {
-            guard canRecord else { return }
-            if isSegmentMode {
-                let segmentIndex = currentSegmentIndex
-                segmentMessage = nil
-                segmentErrorMessage = nil
-                captureController.onRecordingFinished = { [weak self] url, duration in
-                    Task { @MainActor [weak self] in
-                        await self?.handleSegmentFinished(
-                            index: segmentIndex,
-                            url: url,
-                            duration: duration
-                        )
-                    }
-                }
+            captureController.onRecordingFinished = nil
+        }
+    }
+
+    /// Red finish button: stops the current chunk if needed, merges all
+    /// chunks into one video (a single chunk is saved as-is) and stores
+    /// it in Photos. On failure the chunks are kept for a retry.
+    func finishRecording() async {
+        guard configuration.sessionMode == .record, !isFinishingRecording else {
+            return
+        }
+        if captureController.isRecording {
+            pausePrompt()
+            captureController.stopRecording()
+            await waitForCaptureToSettle()
+        }
+        guard hasRecordedChunks else {
+            recordingErrorMessage = "还没有录制内容，先按开始或音量键录制。"
+            return
+        }
+        isFinishingRecording = true
+        finishRecordingProgress = 0
+        recordingMessage = nil
+        recordingErrorMessage = nil
+        defer { isFinishingRecording = false }
+
+        let chunks = recordedChunkURLs
+        if chunks.count == 1, let onlyChunk = chunks.first {
+            let saved = await captureController.saveFinishedVideo(
+                at: onlyChunk,
+                message: "已保存到相册"
+            )
+            if saved {
+                completeFinish()
+            } else {
+                recordingErrorMessage =
+                    "\(captureController.errorMessage ?? "保存到相册失败。")录制已保留，可再点结束重试。"
             }
-            let started = await captureController.startRecording()
-            if started {
-                startPrompt()
-            } else if isSegmentMode {
-                captureController.onRecordingFinished = nil
+            return
+        }
+
+        do {
+            let mergedURL = try await SegmentVideoMerger.merge(
+                segmentURLs: chunks
+            ) { [weak self] progress in
+                self?.finishRecordingProgress = progress
             }
+            let saved = await captureController.saveFinishedVideo(
+                at: mergedURL,
+                message: "已保存到相册"
+            )
+            try? FileManager.default.removeItem(at: mergedURL)
+            if saved {
+                completeFinish()
+            } else {
+                recordingErrorMessage =
+                    "\(captureController.errorMessage ?? "保存到相册失败。")录制已保留，可再点结束重试。"
+            }
+        } catch {
+            recordingErrorMessage =
+                "合并失败：\(error.localizedDescription)录制已保留，可再点结束重试。"
+        }
+    }
+
+    /// Restart button: discards every chunk (including one still
+    /// recording) and returns the prompt to the beginning.
+    func restartRecording() async {
+        guard configuration.sessionMode == .record, !isFinishingRecording else {
+            return
+        }
+        if captureController.isRecording {
+            pausePrompt()
+            captureController.discardCurrentRecording()
+            await waitForCaptureToSettle()
+        }
+        for url in recordedChunkURLs {
+            try? FileManager.default.removeItem(at: url)
+        }
+        recordedChunkURLs = []
+        recordedChunkDuration = 0
+        recordingMessage = nil
+        recordingErrorMessage = nil
+        resetPromptToStart()
+    }
+
+    func setVideoResolution(_ resolution: CaptureVideoResolution) async {
+        guard !captureController.isRecording, !isFinishingRecording else { return }
+        await captureController.setVideoResolution(resolution)
+    }
+
+    private func appendRecordedChunk(url: URL, duration: TimeInterval) {
+        var storedURL = url
+        if let directory = try? CaptureController.segmentRecordingsDirectory() {
+            let destination = directory
+                .appendingPathComponent("Textream-chunk-\(UUID().uuidString)")
+                .appendingPathExtension("mov")
+            if (try? FileManager.default.moveItem(at: url, to: destination)) != nil {
+                storedURL = destination
+            }
+        }
+        recordedChunkURLs.append(storedURL)
+        recordedChunkDuration += max(0, duration)
+    }
+
+    private func completeFinish() {
+        for url in recordedChunkURLs {
+            try? FileManager.default.removeItem(at: url)
+        }
+        recordedChunkURLs = []
+        recordedChunkDuration = 0
+        finishRecordingProgress = 1
+        recordingMessage = "已保存到相册"
+        resetPromptToStart()
+    }
+
+    private func resetPromptToStart() {
+        pausePrompt()
+        timerWordProgress = 0
+        speechFollower.stop(resetProgress: true)
+    }
+
+    private func waitForCaptureToSettle() async {
+        let deadline = Date().addingTimeInterval(12)
+        while (captureController.isRecording || captureController.isSaving),
+              Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(80))
         }
     }
 
