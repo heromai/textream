@@ -33,12 +33,9 @@ enum SegmentVideoMerger {
         defer { normalizedURLs.forEach { try? FileManager.default.removeItem(at: $0) } }
         var effectiveURLs: [URL] = []
         for url in segmentURLs {
-            if let normalized = try? await normalizeSegment(at: url) {
-                normalizedURLs.append(normalized)
-                effectiveURLs.append(normalized)
-            } else {
-                effectiveURLs.append(url)
-            }
+            let normalized = try await normalizeSegment(at: url)
+            normalizedURLs.append(normalized)
+            effectiveURLs.append(normalized)
         }
         let segmentURLs = effectiveURLs
 
@@ -154,7 +151,7 @@ enum SegmentVideoMerger {
             .appendingPathExtension("mov")
         guard let exportSession = AVAssetExportSession(
             asset: asset,
-            presetName: AVAssetExportPresetPassthrough
+            presetName: AVAssetExportPresetHighestQuality
         ) else {
             throw SegmentMergeError.exportFailed("无法创建段落导出任务。")
         }
