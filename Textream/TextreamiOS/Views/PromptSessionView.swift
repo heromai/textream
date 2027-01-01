@@ -298,16 +298,16 @@ struct PromptSessionView: View {
             }
         }
         .confirmationDialog(
-            "Discard pending recording?",
+            "放弃待保存的录制？",
             isPresented: $isConfirmingDiscard,
             titleVisibility: .visible
         ) {
-            Button("Discard Recording", role: .destructive) {
+            Button("放弃录制", role: .destructive) {
                 controller.discardPendingRecording()
             }
-            Button("Cancel", role: .cancel) {}
+            Button("取消", role: .cancel) {}
         } message: {
-            Text("This permanently deletes the recording that has not been saved to Photos.")
+            Text("这将永久删除这段尚未保存到相册的录制。")
         }
         .sheet(isPresented: $isShowingSavedRecordings) {
             SavedRecordingsGallery(store: controller.captureController.savedRecordingsStore)
@@ -371,7 +371,7 @@ struct PromptSessionView: View {
                         .controlSize(.small)
                         .tint(.white)
                 }
-                Text("Close")
+                Text("关闭")
             }
             .font(.body.weight(.semibold))
             .foregroundStyle(.white)
@@ -380,7 +380,7 @@ struct PromptSessionView: View {
         }
         .buttonStyle(.plain)
         .disabled(isClosing)
-        .accessibilityLabel("Close")
+        .accessibilityLabel("关闭")
         .accessibilityIdentifier("closeSessionButton")
         .accessibilityHidden(isShowingMirrorSettings)
     }
@@ -407,8 +407,8 @@ struct PromptSessionView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Mirror settings")
-        .accessibilityValue(isMirrorActive ? "Mirror active" : "Mirror inactive")
+        .accessibilityLabel("镜像设置")
+        .accessibilityValue(isMirrorActive ? "镜像已开启" : "镜像未开启")
         .accessibilityIdentifier("mirrorSessionSettingsButton")
     }
 
@@ -436,8 +436,8 @@ struct PromptSessionView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Script on outer display")
-        .accessibilityValue(showsScriptOnOuterDisplay ? "On" : "Off")
+        .accessibilityLabel("外屏显示稿子")
+        .accessibilityValue(showsScriptOnOuterDisplay ? "开" : "关")
         .accessibilityAddTraits(.isToggle)
         .accessibilityIdentifier("outerDisplayScriptButton")
     }
@@ -486,7 +486,7 @@ struct PromptSessionView: View {
                 if controller.captureController.canRetrySave {
                     GlassEffectContainer(spacing: 10) {
                         HStack(spacing: 10) {
-                            Button("Retry Save") {
+                            Button("重试保存") {
                                 Task { await controller.retrySaving() }
                             }
                             .buttonStyle(.glassProminent)
@@ -500,7 +500,7 @@ struct PromptSessionView: View {
                                     .frame(width: 40, height: 40)
                             }
                             .buttonStyle(.glass)
-                            .accessibilityLabel("Discard pending recording")
+                            .accessibilityLabel("放弃待保存的录制")
                             .accessibilityIdentifier("discardPendingRecordingButton")
                         }
                     }
@@ -524,7 +524,7 @@ struct PromptSessionView: View {
                                 .frame(width: 42, height: 42)
                         }
                         .buttonStyle(.glass)
-                        .accessibilityLabel(controller.showsCamera ? "Hide camera" : "Show camera")
+                        .accessibilityLabel(controller.showsCamera ? "隐藏相机" : "显示相机")
                         .accessibilityIdentifier("sessionCameraToggle")
 
                         Button {
@@ -537,7 +537,7 @@ struct PromptSessionView: View {
                         .buttonStyle(.glassProminent)
                         .tint(.indigo)
                         .disabled(!controller.canStartPrompt || controller.isFinished)
-                        .accessibilityLabel(controller.isPromptRunning ? "Pause" : "Play")
+                        .accessibilityLabel(controller.isPromptRunning ? "暂停" : "播放")
                         .accessibilityIdentifier("playPauseButton")
 
                         Button {
@@ -547,7 +547,7 @@ struct PromptSessionView: View {
                                 .frame(width: 42, height: 42)
                         }
                         .buttonStyle(.glass)
-                        .accessibilityLabel("Restart script")
+                        .accessibilityLabel("重新开始")
                         .accessibilityIdentifier("restartScriptButton")
                     }
                 }
@@ -600,7 +600,7 @@ struct PromptSessionView: View {
                 .buttonStyle(.plain)
                 .disabled(!canSwitchCamera)
                 .opacity(canSwitchCamera ? 1 : 0.45)
-                .accessibilityLabel("Switch camera")
+                .accessibilityLabel("切换镜头")
                 .accessibilityIdentifier("switchCameraButton")
                 .offset(x: sideOffset)
             }
@@ -631,8 +631,8 @@ struct PromptSessionView: View {
             .rotationEffect(.degrees(isSavedRecordingPlaced ? 0 : 14))
             .opacity(isSavedRecordingPlaced ? 1 : 0.15)
             .allowsHitTesting(isSavedRecordingPlaced)
-            .accessibilityLabel("Show Textream recordings")
-            .accessibilityHint("Opens videos saved by Textream in Photos")
+            .accessibilityLabel("查看 Textream 录制的视频")
+            .accessibilityHint("打开相册中由 Textream 保存的视频")
             .accessibilityIdentifier("savedRecordingsButton")
         } else if controller.captureController.savedRecordingsStore.hasRememberedRecordings {
             Button {
@@ -642,8 +642,8 @@ struct PromptSessionView: View {
             }
             .buttonStyle(.plain)
             .disabled(controller.captureController.recordingState != .idle)
-            .accessibilityLabel("Show Textream recordings")
-            .accessibilityHint("Opens videos saved by Textream in Photos")
+            .accessibilityLabel("查看 Textream 录制的视频")
+            .accessibilityHint("打开相册中由 Textream 保存的视频")
             .accessibilityIdentifier("savedRecordingsButton")
         } else {
             Color.clear
@@ -697,7 +697,7 @@ struct PromptSessionView: View {
     private var scrollSpeedIndicator: some View {
         HStack(spacing: 12) {
             Image(systemName: "chevron.left")
-            Text(String(format: "%.1f words/s", controller.scrollSpeed))
+            Text(String(format: "%.1f 字/秒", controller.scrollSpeed))
                 .font(.headline.monospacedDigit())
             Image(systemName: "chevron.right")
         }
@@ -706,8 +706,8 @@ struct PromptSessionView: View {
         .frame(height: 50)
         .glassEffect(.regular.tint(.black.opacity(0.38)), in: .capsule)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Scroll speed")
-        .accessibilityValue(String(format: "%.1f words per second", controller.scrollSpeed))
+        .accessibilityLabel("滚动速度")
+        .accessibilityValue(String(format: "每秒 %.1f 个字", controller.scrollSpeed))
         .accessibilityIdentifier("scrollSpeedSwipeIndicator")
     }
 
@@ -761,9 +761,9 @@ struct PromptSessionView: View {
 
     private var cameraUnavailableMessage: String {
         #if targetEnvironment(simulator)
-        "Camera unavailable in Simulator"
+        "模拟器中相机不可用"
         #else
-        "Camera unavailable"
+        "相机不可用"
         #endif
     }
 }
@@ -817,12 +817,12 @@ private struct MirrorSessionSettingsPanel: View {
 
     private var panelHeader: some View {
         HStack(spacing: 10) {
-            Label("Mirror settings", systemImage: "arrow.left.and.right")
+            Label("镜像设置", systemImage: "arrow.left.and.right")
                 .font(.headline)
 
             Spacer(minLength: 8)
 
-            Text(isLandscape ? "LANDSCAPE" : "ROTATE")
+            Text(isLandscape ? "横屏" : "请旋转")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(isLandscape ? Color.green : Color.orange)
                 .padding(.horizontal, 8)
@@ -838,23 +838,23 @@ private struct MirrorSessionSettingsPanel: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Close mirror settings")
+            .accessibilityLabel("关闭镜像设置")
             .accessibilityIdentifier("closeMirrorSettingsButton")
         }
     }
 
     private var mirrorControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("Mirror prompt", isOn: $settings.mirrorEnabled)
+            Toggle("镜像提词", isOn: $settings.mirrorEnabled)
                 .font(.subheadline.weight(.semibold))
                 .tint(.indigo)
                 .accessibilityIdentifier("sessionMirrorToggle")
 
             if settings.mirrorEnabled {
                 VStack(alignment: .leading, spacing: 6) {
-                    settingLabel("MIRROR AXIS")
+                    settingLabel("镜像方向")
 
-                    Picker("Mirror axis", selection: $settings.mirrorAxis) {
+                    Picker("镜像方向", selection: $settings.mirrorAxis) {
                         ForEach(PromptMirrorAxis.allCases) { axis in
                             Text(axis.label).tag(axis)
                         }
@@ -865,7 +865,7 @@ private struct MirrorSessionSettingsPanel: View {
                     Text(
                         isLandscape
                             ? settings.mirrorAxis.description
-                            : "Rotate the device to landscape to activate mirroring."
+                            : "将设备旋转到横屏以启用镜像。"
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -878,9 +878,9 @@ private struct MirrorSessionSettingsPanel: View {
     private var readingControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
-                settingLabel("READING POSITION")
+                settingLabel("阅读位置")
 
-                Picker("Reading position", selection: $settings.readingPosition) {
+                Picker("阅读位置", selection: $settings.readingPosition) {
                     ForEach(PromptReadingPosition.allCases) { position in
                         Text(position.label).tag(position)
                     }
@@ -890,9 +890,9 @@ private struct MirrorSessionSettingsPanel: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                settingLabel("TEXT SIZE")
+                settingLabel("字号")
 
-                Picker("Text size", selection: $settings.fontSize) {
+                Picker("字号", selection: $settings.fontSize) {
                     ForEach(PromptFontSize.allCases) { size in
                         Text(size.label).tag(size)
                     }
@@ -904,9 +904,9 @@ private struct MirrorSessionSettingsPanel: View {
             if canAdjustScrollSpeed {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        settingLabel("SCROLL SPEED")
+                        settingLabel("滚动速度")
                         Spacer()
-                        Text(String(format: "%.1f words/s", scrollSpeed.wrappedValue))
+                        Text(String(format: "%.1f 字/秒", scrollSpeed.wrappedValue))
                             .font(.caption.monospacedDigit().weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
@@ -921,7 +921,7 @@ private struct MirrorSessionSettingsPanel: View {
                 }
             }
 
-            Toggle("Show playback controls", isOn: $showsSessionControls)
+            Toggle("显示播放控制", isOn: $showsSessionControls)
                 .font(.subheadline.weight(.semibold))
                 .tint(.indigo)
                 .accessibilityIdentifier("sessionControlsToggle")
@@ -979,32 +979,32 @@ struct RecordControlPresentation: Equatable {
             showsStopShape = false
             showsActivity = false
             isEnabled = canStartRecording
-            accessibilityLabel = "Start recording"
-            accessibilityValue = canStartRecording ? "Ready" : "Unavailable"
+            accessibilityLabel = "开始录制"
+            accessibilityValue = canStartRecording ? "就绪" : "不可用"
         case .starting:
             showsStopShape = false
             showsActivity = true
             isEnabled = true
-            accessibilityLabel = "Stop recording"
-            accessibilityValue = "Preparing recording"
+            accessibilityLabel = "停止录制"
+            accessibilityValue = "正在准备录制"
         case .recording:
             showsStopShape = true
             showsActivity = false
             isEnabled = true
-            accessibilityLabel = "Stop recording"
-            accessibilityValue = "Recording"
+            accessibilityLabel = "停止录制"
+            accessibilityValue = "录制中"
         case .stopping:
             showsStopShape = true
             showsActivity = true
             isEnabled = false
-            accessibilityLabel = "Finishing recording"
-            accessibilityValue = "Finishing recording"
+            accessibilityLabel = "正在结束录制"
+            accessibilityValue = "正在结束录制"
         case .saving:
             showsStopShape = false
             showsActivity = true
             isEnabled = false
-            accessibilityLabel = "Saving recording"
-            accessibilityValue = "Saving to Photos"
+            accessibilityLabel = "正在保存录制"
+            accessibilityValue = "正在保存到相册"
         }
     }
 }
