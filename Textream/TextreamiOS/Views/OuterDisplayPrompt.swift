@@ -14,16 +14,10 @@ struct OuterDisplayPromptAccessory<Prompt: View>: ViewModifier {
     let prompt: () -> Prompt
 
     func body(content: Content) -> some View {
-        if #available(iOS 27.1, *) {
-            content.sceneAccessory {
-                CameraCaptureAccessory(isEnabled: $isEnabled) {
-                    prompt()
-                }
-                .onAvailabilityChange { isAvailable = $0 }
-            }
-        } else {
-            content
-        }
+        // Disabled in this fork: sceneAccessory/CameraCaptureAccessory need
+        // the iOS 27.1 SDK, unavailable on the CI runner. Only affects the
+        // foldable outer-display prompt.
+        content
     }
 }
 
