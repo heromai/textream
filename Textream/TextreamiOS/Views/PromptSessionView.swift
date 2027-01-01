@@ -11,6 +11,8 @@ struct PromptSessionView: View {
     @State private var isClosing = false
     @State private var isConfirmingDiscard = false
     @State private var isShowingSavedRecordings = false
+    @State private var isShowingSegmentList = false
+    @State private var isConfirmingSegmentFinish = false
     @State private var isSavedRecordingPlaced = false
     @State private var closeControlMaxY: CGFloat = 0
     @State private var bottomControlOverlayHeight: CGFloat = 0
@@ -277,6 +279,8 @@ struct PromptSessionView: View {
                 isEnabled: controller.configuration.sessionMode == .record
                     && isPromptSessionVisible
                     && !isShowingSavedRecordings
+                    && !isShowingSegmentList
+                    && !controller.isExportingSegments
             ) {
                 Task { await controller.toggleRecording() }
             }
@@ -302,7 +306,7 @@ struct PromptSessionView: View {
         .onDisappear {
             finishScrollSpeedAdjustment()
             isShowingMirrorSettings = false
-            if !isShowingSavedRecordings {
+            if !isShowingSavedRecordings && !isShowingSegmentList {
                 isPromptSessionVisible = false
                 PromptSessionIdleTimerCoordinator.shared.release(owner: idleTimerOwner)
                 controller.shutdown()
@@ -319,6 +323,24 @@ struct PromptSessionView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("这将永久删除这段尚未保存到相册的录制。")
+        }
+        .confirmationDialog(
+            "完成分段录制？",
+            isPresented: $isConfirmingSegmentFinish,
+            titleVisibility: .visible
+        ) {
+            Button("合并成整条保存") {
+                Task { await controller.finishSegments(mode: .merge) }
+            }
+            Button("分段保存到相册") {
+                Task { await controller.finishSegments(mode: .separate) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(segmentFinishMessage)
+        }
+        .sheet(isPresented: $isShowingSegmentList) {
+            segmentListSheet
         }
         .sheet(isPresented: $isShowingSavedRecordings) {
             SavedRecordingsGallery(store: controller.captureController.savedRecordingsStore)
@@ -390,7 +412,7 @@ struct PromptSessionView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isClosing)
+        .disabled(isClosing || controller.isExportingSegments)
         .accessibilityLabel("关闭")
         .accessibilityIdentifier("closeSessionButton")
         .accessibilityHidden(isShowingMirrorSettings)
@@ -516,6 +538,11 @@ struct PromptSessionView: View {
                         }
                     }
                     .font(.subheadline.weight(.semibold))
+                }
+
+                if controller.isSegmentMode {
+                    segmentControls
+                        .frame(maxWidth: isLandscape ? 500 : .infinity)
                 }
 
                 sessionFeedback(isLandscape: isLandscape)
@@ -663,6 +690,142 @@ struct PromptSessionView: View {
         }
     }
 
+    private var segmentFinishMessage: String {
+        if controller.unrecordedSegmentCount > 0 {
+            return "还有 \(controller.unrecordedSegmentCount) 段未录，只会保存已录的 \(controller.recordedSegmentCount) 段（按段序）。"
+        }
+        return "全部 \(controller.segments.count) 段已录完。"
+    }
+
+    private var segmentControls: some View {
+        let isBusy = controller.captureController.isRecording
+            || controller.captureController.isSaving
+            || controller.isExportingSegments
+        return VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Button {
+                    Task { await controller.goToPreviousSegment() }
+                } label: {
+                    Label("上一段", systemImage: "chevron.left")
+                }
+                .disabled(isBusy || controller.currentSegmentIndex == 0)
+
+                VStack(spacing: 2) {
+                    Text("第 \(controller.currentSegmentIndex + 1) / \(controller.segments.count) 段")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                    Text("已录 \(controller.recordedSegmentCount) 段")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+
+                Button {
+                    Task { await controller.goToNextSegment() }
+                } label: {
+                    Label("下一段", systemImage: "chevron.right")
+                        .labelStyle(.titleAndIcon)
+                }
+                .disabled(
+                    isBusy
+                        || controller.currentSegmentIndex >= controller.segments.count - 1
+                )
+            }
+
+            if controller.isExportingSegments {
+                ProgressView(value: controller.segmentExportProgress)
+                    .tint(.green)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    Task { await controller.reRecordCurrentSegment() }
+                } label: {
+                    Label("重录本段", systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(controller.isExportingSegments || controller.captureController.isSaving)
+
+                Button {
+                    isShowingSegmentList = true
+                } label: {
+                    Label("段落列表", systemImage: "list.bullet")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(isBusy)
+
+                Button {
+                    isConfirmingSegmentFinish = true
+                } label: {
+                    Label("完成", systemImage: "checkmark")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.green)
+                .disabled(isBusy || controller.recordedSegmentCount == 0)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .buttonStyle(.glass)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassEffect(.regular.tint(.black.opacity(0.2)), in: .rect(cornerRadius: 20))
+        .accessibilityIdentifier("segmentControls")
+    }
+
+    private var segmentListSheet: some View {
+        NavigationStack {
+            List(controller.segments) { segment in
+                Button {
+                    isShowingSegmentList = false
+                    Task { await controller.goToSegment(segment.id) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(
+                            systemName: segment.isRecorded
+                                ? "checkmark.circle.fill" : "circle"
+                        )
+                        .foregroundStyle(segment.isRecorded ? .green : .secondary)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("第 \(segment.id + 1) 段")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(segment.previewText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 0)
+
+                        if segment.id == controller.currentSegmentIndex {
+                            Text("当前")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.indigo)
+                        }
+
+                        Text(
+                            segment.isRecorded
+                                ? "已录 \(PromptSessionController.durationString(segment.duration ?? 0))"
+                                : "未录"
+                        )
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(controller.captureController.isRecording)
+            }
+            .navigationTitle("段落列表")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("关闭") { isShowingSegmentList = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
     private var bottomStatus: some View {
         HStack(spacing: 6) {
             if controller.captureController.isActivelyRecording {
@@ -685,6 +848,9 @@ struct PromptSessionView: View {
     private func sessionFeedback(isLandscape: Bool) -> some View {
         if let message = controller.errorMessage {
             errorBanner(message)
+                .frame(maxWidth: isLandscape ? 500 : .infinity)
+        } else if let segmentMessage = controller.segmentMessage {
+            savedBanner(segmentMessage)
                 .frame(maxWidth: isLandscape ? 500 : .infinity)
         } else if let saved = controller.captureController.lastSavedMessage {
             savedBanner(saved)
