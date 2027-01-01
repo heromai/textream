@@ -682,7 +682,9 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         }
         if connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = false
+            // Mirror front-camera recordings like the stock selfie camera,
+            // so the saved video matches what the presenter saw.
+            connection.isVideoMirrored = videoInput?.device.position == .front
         }
         // A connection records without stabilization unless the app asks for it,
         // unlike the Camera app. Only the file is stabilized, not the preview.
