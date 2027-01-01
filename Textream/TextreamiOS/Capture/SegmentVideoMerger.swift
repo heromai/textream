@@ -90,31 +90,15 @@ enum SegmentVideoMerger {
         exportSession.outputFileType = .mov
         exportSession.shouldOptimizeForNetworkUse = false
 
-        let progressTask = Task {
-            while !Task.isCancelled {
-                await onProgress(Double(exportSession.progress))
-                try? await Task.sleep(for: .milliseconds(200))
-            }
+        exportSession.exportAsynchronously {}
+        while exportSession.status == .waiting || exportSession.status == .exporting {
+            await onProgress(Double(exportSession.progress))
+            try? await Task.sleep(for: .milliseconds(200))
         }
-        defer { progressTask.cancel() }
-
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            exportSession.exportAsynchronously {
-                switch exportSession.status {
-                case .completed:
-                    continuation.resume()
-                case .cancelled:
-                    continuation.resume(
-                        throwing: SegmentMergeError.exportFailed("导出已取消。")
-                    )
-                default:
-                    continuation.resume(
-                        throwing: SegmentMergeError.exportFailed(
-                            exportSession.error?.localizedDescription ?? "导出未完成。"
-                        )
-                    )
-                }
-            }
+        guard exportSession.status == .completed else {
+            throw SegmentMergeError.exportFailed(
+                exportSession.error?.localizedDescription ?? "导出未完成。"
+            )
         }
         await onProgress(1)
         return outputURL
