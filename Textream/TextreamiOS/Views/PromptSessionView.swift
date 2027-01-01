@@ -271,16 +271,15 @@ struct PromptSessionView: View {
                 OuterDisplayPromptView(controller: controller, settings: displaySettings)
             }
         )
-        // Volume buttons start/pause recording like the stock Camera app;
-        // each pause stores a chunk, the red button finishes and merges.
+        // Volume buttons start/finish one-take recording like the stock
+        // Camera app; finishing saves straight to Photos.
         .background(
             VolumeButtonObserverView(
                 isEnabled: controller.configuration.sessionMode == .record
                     && isPromptSessionVisible
                     && !isShowingSavedRecordings
-                    && !controller.isFinishingRecording
             ) {
-                Task { await controller.toggleRecordPause() }
+                Task { await controller.toggleOneTakeRecording() }
             }
         )
         .onChange(of: displaySettings) { _, settings in
@@ -600,11 +599,11 @@ struct PromptSessionView: View {
                 VStack(spacing: 2) {
                     RecordButton(
                         recordingState: controller.captureController.recordingState,
-                        canStartRecording: controller.canFinishRecording,
+                        canStartRecording: controller.canToggleOneTakeRecording,
                         reduceMotion: accessibilityReduceMotion,
-                        action: { Task { await controller.finishRecording() } }
+                        action: { Task { await controller.toggleOneTakeRecording() } }
                     )
-                    Text("结束")
+                    Text(controller.captureController.isRecording ? "结束" : "开始")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.85))
                 }
@@ -673,15 +672,12 @@ struct PromptSessionView: View {
         }
     }
 
-    /// Resolution picker, recorded duration, restart and start/pause.
-    /// The red button below finishes and merges all chunks.
+    /// Resolution picker, recording timer, restart and start/finish.
+    /// One take only: finishing saves straight to Photos.
     private var recordPanel: some View {
         let isRecording = controller.captureController.isRecording
-        // Also locked once chunks exist, so every chunk of one video is
-        // recorded at the same resolution for merging.
         let canChangeResolution = !isRecording
-            && !controller.hasRecordedChunks
-            && !controller.isFinishingRecording
+            && !controller.captureController.isSaving
             && !controller.captureController.isApplyingVideoResolution
             && !controller.captureController.isSwitchingCamera
         return VStack(spacing: 8) {
@@ -706,14 +702,13 @@ struct PromptSessionView: View {
 
                 Spacer(minLength: 0)
 
-                Text("已录 \(PromptSessionController.durationString(controller.totalRecordedDuration))")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                Text(
+                    isRecording
+                        ? "录制中 \(PromptSessionController.durationString(controller.totalRecordedDuration))"
+                        : "待开始"
+                )
+                .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.9))
-            }
-
-            if controller.isFinishingRecording {
-                ProgressView(value: controller.finishRecordingProgress)
-                    .tint(.green)
             }
 
             HStack(spacing: 10) {
@@ -730,19 +725,19 @@ struct PromptSessionView: View {
                 .accessibilityIdentifier("restartRecordingButton")
 
                 Button {
-                    Task { await controller.toggleRecordPause() }
+                    Task { await controller.toggleOneTakeRecording() }
                 } label: {
                     Label(
-                        isRecording ? "暂停" : "开始",
-                        systemImage: isRecording ? "pause.fill" : "play.fill"
+                        isRecording ? "结束" : "开始",
+                        systemImage: isRecording ? "stop.fill" : "play.fill"
                     )
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
-                .tint(isRecording ? .orange : .green)
-                .disabled(!controller.canToggleRecordPause)
-                .accessibilityLabel(isRecording ? "暂停录制" : "开始录制")
-                .accessibilityIdentifier("recordPauseButton")
+                .tint(isRecording ? .red : .green)
+                .disabled(!controller.canToggleOneTakeRecording)
+                .accessibilityLabel(isRecording ? "结束并保存" : "开始录制")
+                .accessibilityIdentifier("recordStartFinishButton")
             }
         }
         .font(.subheadline.weight(.semibold))
@@ -1083,8 +1078,8 @@ struct RecordControlPresentation: Equatable {
             showsStopShape = false
             showsActivity = false
             isEnabled = canStartRecording
-            accessibilityLabel = "结束并保存"
-            accessibilityValue = canStartRecording ? "已暂停，可结束保存" : "尚无录制内容"
+            accessibilityLabel = "开始录制"
+            accessibilityValue = canStartRecording ? "待开始" : "录制不可用"
         case .starting:
             showsStopShape = false
             showsActivity = true
