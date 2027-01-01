@@ -280,8 +280,6 @@ struct PromptSessionView: View {
             ) {
                 Task { await controller.toggleRecording() }
             }
-            .frame(width: 0, height: 0)
-            .opacity(0)
         )
         .onChange(of: displaySettings) { _, settings in
             onDisplaySettingsChanged(settings)
@@ -1175,17 +1173,18 @@ private struct VolumeButtonObserverView: UIViewRepresentable {
         func start(volumeView: MPVolumeView) {
             volumeSlider = volumeView.subviews.compactMap { $0 as? UISlider }.first
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(
-                .playAndRecord,
-                mode: .videoRecording,
-                options: [.defaultToSpeaker, .allowBluetoothHFP]
-            )
+            // Do not change the category: the capture session owns it.
             try? session.setActive(true)
             resetVolume()
             observation = session.observe(\.outputVolume, options: [.new]) { [weak self] _, change in
                 guard let self, let volume = change.newValue else { return }
                 DispatchQueue.main.async { self.handle(volume: volume) }
             }
+        }
+
+        func retryStartIfNeeded(volumeView: MPVolumeView) {
+            guard observation == nil else { return }
+            start(volumeView: volumeView)
         }
 
         func stop() {
@@ -1225,6 +1224,10 @@ private struct VolumeButtonObserverView: UIViewRepresentable {
     func makeUIView(context: Context) -> MPVolumeView {
         let view = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 10, height: 10))
         view.showsVolumeSlider = true
+        view.showsRouteButton = false
+        // Must stay technically visible (alpha > 0, offscreen frame) or the
+        // system ignores the volume view and its slider.
+        view.alpha = 0.01
         view.isUserInteractionEnabled = false
         context.coordinator.action = action
         context.coordinator.isEnabled = isEnabled
@@ -1236,6 +1239,7 @@ private struct VolumeButtonObserverView: UIViewRepresentable {
     func updateUIView(_ uiView: MPVolumeView, context: Context) {
         context.coordinator.action = action
         context.coordinator.setEnabled(isEnabled)
+        context.coordinator.retryStartIfNeeded(volumeView: uiView)
     }
 
     static func dismantleUIView(_ uiView: MPVolumeView, coordinator: Coordinator) {
