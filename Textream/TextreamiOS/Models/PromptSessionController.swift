@@ -89,6 +89,7 @@ final class PromptSessionController {
     // start/pause button toggles recording; each pause stores one chunk
     // file, and finishing merges all chunks into a single video.
     private(set) var recordedChunkURLs: [URL] = []
+    private(set) var recordedChunkDurations: [TimeInterval] = []
     private(set) var recordedChunkDuration: TimeInterval = 0
     private(set) var isFinishingRecording = false
     private(set) var finishRecordingProgress: Double = 0
@@ -368,7 +369,8 @@ final class PromptSessionController {
 
         do {
             let mergedURL = try await SegmentVideoMerger.merge(
-                segmentURLs: chunks
+                segmentURLs: chunks,
+                segmentDurations: recordedChunkDurations
             ) { [weak self] progress in
                 self?.finishRecordingProgress = progress
             }
@@ -404,6 +406,7 @@ final class PromptSessionController {
             try? FileManager.default.removeItem(at: url)
         }
         recordedChunkURLs = []
+        recordedChunkDurations = []
         recordedChunkDuration = 0
         recordingMessage = nil
         recordingErrorMessage = nil
@@ -426,6 +429,7 @@ final class PromptSessionController {
             }
         }
         recordedChunkURLs.append(storedURL)
+        recordedChunkDurations.append(max(0, duration))
         recordedChunkDuration += max(0, duration)
     }
 
@@ -434,6 +438,7 @@ final class PromptSessionController {
             try? FileManager.default.removeItem(at: url)
         }
         recordedChunkURLs = []
+        recordedChunkDurations = []
         recordedChunkDuration = 0
         finishRecordingProgress = 1
         recordingMessage = "已保存到相册"
