@@ -37,11 +37,33 @@ enum PromptScrollSpeedAdjustment {
     }
 }
 
+struct ScriptSegment: Identifiable {
+    let id: Int
+    let text: String
+    let prompt: PromptScript
+    var recordingURL: URL?
+    var duration: TimeInterval?
+
+    var isRecorded: Bool { recordingURL != nil }
+
+    var previewText: String {
+        let cleaned = text
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespaces)
+        return String(cleaned.prefix(18))
+    }
+}
+
+enum SegmentFinishMode {
+    case merge
+    case separate
+}
+
 @Observable
 @MainActor
 final class PromptSessionController {
     let configuration: PromptSessionConfiguration
-    let prompt: PromptScript
+    private(set) var prompt: PromptScript
     let speechFollower: SpeechFollower
     let captureController: CaptureController
 
@@ -55,14 +77,27 @@ final class PromptSessionController {
     private(set) var scrollSpeed: Double
     private(set) var isAdjustingScrollSpeed = false
 
+    // Segment recording (record mode with >= 2 blank-line-separated parts).
+    private(set) var segments: [ScriptSegment] = []
+    private(set) var currentSegmentIndex = 0
+    private(set) var isExportingSegments = false
+    private(set) var segmentExportProgress: Double = 0
+    private(set) var segmentMessage: String?
+    private(set) var segmentErrorMessage: String?
+
     @ObservationIgnored private var progressTimer: Timer?
     @ObservationIgnored private var lastTickTime: TimeInterval?
     @ObservationIgnored private var wasRunningBeforeManualScroll = false
     @ObservationIgnored private var scrollSpeedAtGestureStart: Double
+    @ObservationIgnored private var isShuttingDown = false
 
     init(configuration: PromptSessionConfiguration) {
         self.configuration = configuration
-        prompt = PromptScript(configuration.script)
+        let splitSegments = configuration.sessionMode == .record
+            ? Self.splitScriptIntoSegments(configuration.script)
+            : []
+        segments = splitSegments.count >= 2 ? splitSegments : []
+        prompt = segments.first?.prompt ?? PromptScript(configuration.script)
         showsCamera = configuration.usesCamera
         let initialScrollSpeed = min(
             PromptScrollSpeedAdjustment.maximumSpeed,
@@ -105,6 +140,16 @@ final class PromptSessionController {
         prompt.characterCount > 0 && effectiveCharacterCount >= prompt.characterCount
     }
 
+    var isSegmentMode: Bool { !segments.isEmpty }
+
+    var currentSegment: ScriptSegment? {
+        segments.indices.contains(currentSegmentIndex) ? segments[currentSegmentIndex] : nil
+    }
+
+    var recordedSegmentCount: Int { segments.filter(\.isRecorded).count }
+    var unrecordedSegmentCount: Int { segments.count - recordedSegmentCount }
+    var allSegmentsRecorded: Bool { isSegmentMode && unrecordedSegmentCount == 0 }
+
     var canRecord: Bool {
         isPrepared
             && captureController.recordingState == .idle
@@ -113,6 +158,8 @@ final class PromptSessionController {
             && captureController.isPhotosAccessReady
             && !captureController.isSwitchingCamera
             && !captureController.canRetrySave
+            && !isExportingSegments
+            && !(isSegmentMode && (currentSegment?.isRecorded ?? false))
             && canStartPrompt
     }
 
@@ -127,10 +174,13 @@ final class PromptSessionController {
     }
 
     var errorMessage: String? {
-        captureController.errorMessage ?? speechFollower.errorMessage
+        captureController.errorMessage ?? speechFollower.errorMessage ?? segmentErrorMessage
     }
 
     var statusText: String {
+        if isExportingSegments {
+            return "正在导出保存… \(Int(segmentExportProgress * 100))%"
+        }
         if captureController.isSaving { return "正在保存到相册…" }
         if captureController.recordingState == .starting { return "正在准备录制…" }
         if captureController.recordingState == .stopping { return "正在结束录制…" }
@@ -141,9 +191,12 @@ final class PromptSessionController {
         if isFinished { return "稿子读完了" }
         if !isPromptRunning {
             if configuration.sessionMode == .record {
-                return captureController.canRetrySave
-                    ? "录制待保存"
-                    : (canRecord ? "可以开始录制" : "录制不可用")
+                if captureController.canRetrySave { return "录制待保存" }
+                if allSegmentsRecorded { return "全部段落已录完，点完成保存" }
+                if isSegmentMode, currentSegment?.isRecorded == true {
+                    return "本段已录，可重录或去下一段"
+                }
+                return canRecord ? "可以开始录制" : "录制不可用"
             }
             return "已暂停"
         }
@@ -205,9 +258,202 @@ final class PromptSessionController {
             pausePrompt()
         } else {
             guard canRecord else { return }
+            if isSegmentMode {
+                let segmentIndex = currentSegmentIndex
+                segmentMessage = nil
+                segmentErrorMessage = nil
+                captureController.onRecordingFinished = { [weak self] url, duration in
+                    Task { @MainActor [weak self] in
+                        await self?.handleSegmentFinished(
+                            index: segmentIndex,
+                            url: url,
+                            duration: duration
+                        )
+                    }
+                }
+            }
             let started = await captureController.startRecording()
-            if started { startPrompt() }
+            if started {
+                startPrompt()
+            } else if isSegmentMode {
+                captureController.onRecordingFinished = nil
+            }
         }
+    }
+
+    // MARK: - Segment recording
+
+    static func splitScriptIntoSegments(_ script: String) -> [ScriptSegment] {
+        var groups: [[String]] = []
+        var current: [String] = []
+        for line in script.components(separatedBy: "\n") {
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                if !current.isEmpty {
+                    groups.append(current)
+                    current = []
+                }
+            } else {
+                current.append(line)
+            }
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups.enumerated().map { index, lines in
+            let text = lines.joined(separator: "\n")
+            return ScriptSegment(id: index, text: text, prompt: PromptScript(text))
+        }
+    }
+
+    func goToSegment(_ index: Int) async {
+        guard isSegmentMode,
+              segments.indices.contains(index),
+              !captureController.isRecording,
+              !isExportingSegments else { return }
+        await activateSegment(index)
+    }
+
+    func goToPreviousSegment() async {
+        await goToSegment(currentSegmentIndex - 1)
+    }
+
+    func goToNextSegment() async {
+        await goToSegment(currentSegmentIndex + 1)
+    }
+
+    func reRecordCurrentSegment() async {
+        guard isSegmentMode, !isExportingSegments else { return }
+        let index = currentSegmentIndex
+        if captureController.isRecording {
+            captureController.discardCurrentRecording()
+            pausePrompt()
+            let deadline = Date().addingTimeInterval(5)
+            while (captureController.isRecording || captureController.isSaving),
+                  Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        } else if let url = segments[index].recordingURL {
+            try? FileManager.default.removeItem(at: url)
+            segments[index].recordingURL = nil
+            segments[index].duration = nil
+        }
+        guard !isShuttingDown else { return }
+        await activateSegment(index)
+        segmentMessage = "已回到第 \(index + 1) 段开头"
+    }
+
+    func finishSegments(mode: SegmentFinishMode) async {
+        guard isSegmentMode, !isExportingSegments, !captureController.isRecording else { return }
+        let recorded = segments.filter(\.isRecorded)
+        guard !recorded.isEmpty else {
+            segmentErrorMessage = "还没有录好的段落。"
+            return
+        }
+        isExportingSegments = true
+        segmentExportProgress = 0
+        segmentErrorMessage = nil
+        segmentMessage = nil
+        defer { isExportingSegments = false }
+
+        switch mode {
+        case .merge:
+            do {
+                let mergedURL = try await SegmentVideoMerger.merge(
+                    segmentURLs: recorded.compactMap(\.recordingURL)
+                ) { [weak self] progress in
+                    self?.segmentExportProgress = progress
+                }
+                let saved = await captureController.saveFinishedVideo(
+                    at: mergedURL,
+                    message: "已合并保存到相册"
+                )
+                try? FileManager.default.removeItem(at: mergedURL)
+                if saved {
+                    clearRecordedSegments()
+                    segmentMessage = "已合并保存到相册"
+                } else {
+                    segmentErrorMessage =
+                        "\(captureController.errorMessage ?? "保存到相册失败。")段落已保留，可重试。"
+                }
+            } catch {
+                segmentErrorMessage = "\(error.localizedDescription)段落已保留，可重试。"
+            }
+        case .separate:
+            var savedCount = 0
+            for segment in recorded {
+                guard let url = segment.recordingURL else { continue }
+                let saved = await captureController.saveFinishedVideo(
+                    at: url,
+                    message: "已分段保存到相册"
+                )
+                guard saved else { break }
+                try? FileManager.default.removeItem(at: url)
+                if segments.indices.contains(segment.id) {
+                    segments[segment.id].recordingURL = nil
+                    segments[segment.id].duration = nil
+                }
+                savedCount += 1
+                segmentExportProgress = Double(savedCount) / Double(recorded.count)
+            }
+            if savedCount == recorded.count {
+                segmentMessage = "已分段保存到相册（共 \(savedCount) 段）"
+            } else {
+                segmentErrorMessage =
+                    "已保存 \(savedCount)/\(recorded.count) 段，其余段落已保留，可重试。"
+            }
+        }
+    }
+
+    private func clearRecordedSegments() {
+        for index in segments.indices {
+            if let url = segments[index].recordingURL {
+                try? FileManager.default.removeItem(at: url)
+            }
+            segments[index].recordingURL = nil
+            segments[index].duration = nil
+        }
+    }
+
+    private func handleSegmentFinished(index: Int, url: URL, duration: TimeInterval) async {
+        guard segments.indices.contains(index) else { return }
+        var storedURL = url
+        if let directory = try? CaptureController.segmentRecordingsDirectory() {
+            let destination = directory
+                .appendingPathComponent("Textream-segment-\(index + 1)-\(UUID().uuidString)")
+                .appendingPathExtension("mov")
+            if (try? FileManager.default.moveItem(at: url, to: destination)) != nil {
+                storedURL = destination
+            }
+        }
+        segments[index].recordingURL = storedURL
+        segments[index].duration = duration
+        // Leaving the session keeps segment files in the pending folder.
+        guard !isShuttingDown else { return }
+
+        let nextUnrecorded = ((index + 1)..<segments.count).first { !segments[$0].isRecorded }
+            ?? (0..<index).first { !segments[$0].isRecorded }
+        if let nextUnrecorded {
+            await activateSegment(nextUnrecorded)
+            segmentMessage = "第 \(index + 1) 段已录好"
+        } else {
+            await activateSegment(index)
+            segmentMessage = "全部 \(segments.count) 段已录完，点完成保存"
+        }
+    }
+
+    private func activateSegment(_ index: Int) async {
+        guard segments.indices.contains(index) else { return }
+        pausePrompt()
+        currentSegmentIndex = index
+        prompt = segments[index].prompt
+        timerWordProgress = 0
+        segmentMessage = nil
+        segmentErrorMessage = nil
+        isSpeechReady = false
+        let ready = await speechFollower.prepare(
+            source: prompt,
+            mode: configuration.followMode,
+            localeIdentifier: configuration.speechLocaleIdentifier
+        )
+        isSpeechReady = ready
     }
 
     func retrySaving() async {
@@ -288,6 +534,7 @@ final class PromptSessionController {
     }
 
     func finish() async {
+        isShuttingDown = true
         if captureController.isRecording { captureController.stopRecording() }
         let deadline = Date().addingTimeInterval(12)
         while (captureController.isRecording || captureController.isSaving), Date() < deadline {
@@ -297,6 +544,7 @@ final class PromptSessionController {
     }
 
     func shutdown() {
+        isShuttingDown = true
         progressTimer?.invalidate()
         progressTimer = nil
         speechFollower.stop()
