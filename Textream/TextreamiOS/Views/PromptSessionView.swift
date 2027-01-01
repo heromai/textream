@@ -463,7 +463,7 @@ struct PromptSessionView: View {
     }
 
     private func bottomControls(isLandscape: Bool) -> some View {
-        VStack(spacing: isLandscape ? 8 : 12) {
+        VStack(spacing: isLandscape ? 6 : 7) {
             HStack(spacing: 10) {
                 if controller.configuration.audioAnalysisEnabled {
                     AudioMeter(follower: controller.speechFollower)
@@ -478,9 +478,9 @@ struct PromptSessionView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 34, alignment: .trailing)
             }
-            .padding(.horizontal, 15)
-            .frame(height: 38)
-            .glassEffect(.regular.tint(.black.opacity(0.2)), in: .capsule)
+            .padding(.horizontal, 12)
+            .frame(height: 24)
+            .glassEffect(.regular.tint(.black.opacity(0.12)), in: .capsule)
             .frame(maxWidth: isLandscape ? 500 : .infinity)
             .frame(maxWidth: .infinity)
 
@@ -626,7 +626,7 @@ struct PromptSessionView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(height: 104)
+        .frame(height: 96)
         .frame(maxWidth: .infinity)
     }
 
@@ -672,79 +672,66 @@ struct PromptSessionView: View {
         }
     }
 
-    /// Resolution picker, recording timer, restart and start/finish.
-    /// One take only: finishing saves straight to Photos.
+    /// Compact one-row bar: resolution, status, restart. Starting and
+    /// finishing happen on the red record button (or volume keys), so
+    /// there is no separate start button duplicating it.
     private var recordPanel: some View {
         let isRecording = controller.captureController.isRecording
         let canChangeResolution = !isRecording
             && !controller.captureController.isSaving
             && !controller.captureController.isApplyingVideoResolution
             && !controller.captureController.isSwitchingCamera
-        return VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Picker(
-                    "清晰度",
-                    selection: Binding(
-                        get: { controller.captureController.videoResolution },
-                        set: { resolution in
-                            Task { await controller.setVideoResolution(resolution) }
-                        }
-                    )
-                ) {
-                    ForEach(CaptureVideoResolution.allCases) { resolution in
-                        Text(resolution.label).tag(resolution)
+        return HStack(spacing: 8) {
+            Picker(
+                "清晰度",
+                selection: Binding(
+                    get: { controller.captureController.videoResolution },
+                    set: { resolution in
+                        Task { await controller.setVideoResolution(resolution) }
                     }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 170)
-                .disabled(!canChangeResolution)
-                .accessibilityIdentifier("videoResolutionPicker")
-
-                Spacer(minLength: 0)
-
-                Text(
-                    isRecording
-                        ? "录制中 \(PromptSessionController.durationString(controller.totalRecordedDuration))"
-                        : "待开始"
                 )
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.9))
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    Task { await controller.restartRecording() }
-                } label: {
-                    Label("重录", systemImage: "arrow.counterclockwise")
-                        .frame(maxWidth: .infinity)
+            ) {
+                ForEach(CaptureVideoResolution.allCases) { resolution in
+                    Text(resolution.label).tag(resolution)
                 }
-                .disabled(
-                    !controller.canRestartRecording
-                        || controller.captureController.isSaving
-                )
-                .accessibilityIdentifier("restartRecordingButton")
-
-                Button {
-                    Task { await controller.toggleOneTakeRecording() }
-                } label: {
-                    Label(
-                        isRecording ? "结束" : "开始",
-                        systemImage: isRecording ? "stop.fill" : "play.fill"
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(isRecording ? .red : .green)
-                .disabled(!controller.canToggleOneTakeRecording)
-                .accessibilityLabel(isRecording ? "结束并保存" : "开始录制")
-                .accessibilityIdentifier("recordStartFinishButton")
             }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .frame(width: 132)
+            .disabled(!canChangeResolution)
+            .accessibilityIdentifier("videoResolutionPicker")
+
+            Text(
+                isRecording
+                    ? "录制中 \(PromptSessionController.durationString(controller.totalRecordedDuration))"
+                    : "待开始"
+            )
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.9))
+            .lineLimit(1)
+
+            Spacer(minLength: 0)
+
+            Button {
+                Task { await controller.restartRecording() }
+            } label: {
+                Label("重录", systemImage: "arrow.counterclockwise")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+            .disabled(
+                !controller.canRestartRecording
+                    || controller.captureController.isSaving
+            )
+            .accessibilityIdentifier("restartRecordingButton")
         }
-        .font(.subheadline.weight(.semibold))
-        .buttonStyle(.glass)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .glassEffect(.regular.tint(.black.opacity(0.2)), in: .rect(cornerRadius: 20))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .glassEffect(.regular.tint(.black.opacity(0.12)), in: .rect(cornerRadius: 16))
+        // Fade while recording so the bar blocks less of the frame;
+        // restart stays tappable.
+        .opacity(isRecording ? 0.6 : 1)
         .accessibilityIdentifier("recordPanel")
     }
 
@@ -771,13 +758,8 @@ struct PromptSessionView: View {
         if let message = controller.errorMessage {
             errorBanner(message)
                 .frame(maxWidth: isLandscape ? 500 : .infinity)
-        } else if let recordingMessage = controller.recordingMessage {
-            savedBanner(recordingMessage)
-                .frame(maxWidth: isLandscape ? 500 : .infinity)
-        } else if let saved = controller.captureController.lastSavedMessage {
-            savedBanner(saved)
-                .frame(maxWidth: isLandscape ? 500 : .infinity)
         }
+        // "已保存到相册" is shown once, in bottomStatus; no banner here.
     }
 
     private var verticalFade: some View {
@@ -824,16 +806,6 @@ struct PromptSessionView: View {
             .glassEffect(.regular.tint(.red.opacity(0.35)), in: .capsule)
             .lineLimit(2)
             .accessibilityIdentifier("sessionErrorBanner")
-    }
-
-    private func savedBanner(_ message: String) -> some View {
-        Label(message, systemImage: "checkmark.circle.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .glassEffect(.regular.tint(.green.opacity(0.35)), in: .capsule)
-            .accessibilityIdentifier("savedToPhotosBanner")
     }
 
     private func closeSession() {
