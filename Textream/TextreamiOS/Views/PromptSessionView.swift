@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import SwiftUI
 
 struct PromptSessionView: View {
@@ -268,6 +269,23 @@ struct PromptSessionView: View {
                 isAvailable: $isOuterDisplayAvailable
             ) {
                 OuterDisplayPromptView(controller: controller, settings: displaySettings)
+            }
+        )
+        // Volume buttons (and Action button / Camera Control / AirPods stem)
+        // toggle recording like the stock Camera app. Primary is volume
+        // down, secondary is volume up; both do the same thing here.
+        .onCameraCaptureEvent(
+            isEnabled: controller.configuration.sessionMode == .record
+                && isPromptSessionVisible
+                && !isShowingSavedRecordings,
+            defaultSoundDisabled: true,
+            primaryAction: { event in
+                guard event.phase == .ended else { return }
+                Task { await controller.toggleRecording() }
+            },
+            secondaryAction: { event in
+                guard event.phase == .ended else { return }
+                Task { await controller.toggleRecording() }
             }
         )
         .onChange(of: displaySettings) { _, settings in
