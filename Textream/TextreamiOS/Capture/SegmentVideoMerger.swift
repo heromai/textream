@@ -44,7 +44,10 @@ enum SegmentVideoMerger {
             guard FileManager.default.fileExists(atPath: url.path) else {
                 throw SegmentMergeError.exportFailed("段落文件不存在：\(url.lastPathComponent)")
             }
-            let asset = AVURLAsset(url: url)
+            let asset = AVURLAsset(
+                url: url,
+                options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]
+            )
             let videoTracks = try await asset.loadTracks(withMediaType: .video)
             guard let videoTrack = videoTracks.first else {
                 throw SegmentMergeError.missingVideoTrack
