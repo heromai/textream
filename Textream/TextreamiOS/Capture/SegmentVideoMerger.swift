@@ -22,22 +22,10 @@ enum SegmentMergeError: LocalizedError {
 enum SegmentVideoMerger {
     nonisolated static func merge(
         segmentURLs: [URL],
+        segmentDurations: [TimeInterval] = [],
         onProgress: @escaping @MainActor (Double) -> Void
     ) async throws -> URL {
         guard !segmentURLs.isEmpty else { throw SegmentMergeError.noSegments }
-
-        // Freshly recorded segment movies report indefinite duration
-        // (asset/track both nan), so first re-export each segment to a
-        // normalized movie whose duration is readable, then merge those.
-        var normalizedURLs: [URL] = []
-        defer { normalizedURLs.forEach { try? FileManager.default.removeItem(at: $0) } }
-        var effectiveURLs: [URL] = []
-        for url in segmentURLs {
-            let normalized = try await normalizeSegment(at: url)
-            normalizedURLs.append(normalized)
-            effectiveURLs.append(normalized)
-        }
-        let segmentURLs = effectiveURLs
 
         let composition = AVMutableComposition()
         guard let compositionVideoTrack = composition.addMutableTrack(
@@ -53,7 +41,7 @@ enum SegmentVideoMerger {
 
         var cursor = CMTime.zero
         var isFirstSegment = true
-        for url in segmentURLs {
+        for (index, url) in segmentURLs.enumerated() {
             guard FileManager.default.fileExists(atPath: url.path) else {
                 throw SegmentMergeError.exportFailed("段落文件不存在：\(url.lastPathComponent)")
             }
@@ -73,10 +61,17 @@ enum SegmentVideoMerger {
             if !duration.isNumeric || duration <= .zero {
                 duration = trackRange.duration
             }
-            guard duration.isNumeric, duration > .zero else {
-                throw SegmentMergeError.exportFailed(
-                    "读不到段落时长（asset=\(assetDuration.seconds)，track=\(trackRange.duration.seconds)）。"
-                )
+            if !duration.isNumeric || duration <= .zero {
+                // Recorded files report indefinite duration; fall back to
+                // the wall-clock recording time captured while recording.
+                let fallback = index < segmentDurations.count
+                    ? segmentDurations[index] : 0
+                guard fallback > 0 else {
+                    throw SegmentMergeError.exportFailed(
+                        "读不到段落时长（asset=\(assetDuration.seconds)，track=\(trackRange.duration.seconds)）。"
+                    )
+                }
+                duration = CMTime(seconds: fallback, preferredTimescale: 600)
             }
             if trackRange.duration.isNumeric, trackRange.duration > .zero {
                 duration = min(duration, trackRange.duration)
