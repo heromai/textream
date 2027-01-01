@@ -198,26 +198,11 @@ final class CameraPreviewView: UIView {
     }
 
     private func installDirectionCoordinatorIfPossible() {
-        guard #available(iOS 27.1, *), window != nil, directionCoordinator == nil else { return }
-        // The handler runs on the main queue: once with the first map, then
-        // whenever a fold or unfold changes which cameras face the viewer.
-        directionCoordinator = AVCaptureDeviceDirectionCoordinator(
-            view: self,
-            deviceTypes: CaptureController.preferredCameraDeviceTypes
-        ) { [weak self] directions in
-            let facing = CameraFacing(
-                forwardDeviceIDs: Set(directions.forwardFacingDeviceDescriptors.map(\.uniqueID)),
-                backwardDeviceIDs: Set(directions.backwardFacingDeviceDescriptors.map(\.uniqueID))
-            )
-            MainActor.assumeIsolated { [weak self] in
-                guard let self, self.cameraFacing != facing else { return }
-                self.cameraFacing = facing
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                self.applyMirroring()
-                CATransaction.commit()
-            }
-        }
+        // Disabled in this fork: AVCaptureDeviceDirectionCoordinator needs the
+        // iOS 27.1 SDK, which the CI runner does not provide. It only affects
+        // foldable devices deciding which cameras face the viewer; regular
+        // iPhones mirror based on camera position alone.
+        return
     }
 
     private func applyMirroring() {
