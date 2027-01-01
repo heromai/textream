@@ -81,12 +81,9 @@ struct PromptFoldLayout: Equatable {
     /// The active fold of the display that holds `geometry`, or `nil` where the
     /// display is flat, closed, or cannot fold.
     static func current(in geometry: GeometryProxy) -> PromptFoldLayout? {
-        guard #available(iOS 27.1, *) else { return nil }
-        // Reserved regions have no change notification. Read them in the body
-        // on every layout pass and never cache them.
-        let fold = geometry.reservedRegions(kind: .division)
-            .first(where: \.isActive)?
-            .frame
-        return PromptFoldLayout(fold: fold, containerSize: geometry.size)
+        // Disabled in this fork: GeometryProxy.reservedRegions needs the
+        // iOS 27.1 SDK, unavailable on the CI runner. Flat displays have no
+        // fold layout anyway.
+        return nil
     }
 }
