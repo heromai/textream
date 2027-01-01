@@ -85,9 +85,9 @@ final class AppModel {
             // Asking Speech for every supported locale can synchronously load
             // linguistic assets. Keep cold launch lightweight; Settings loads
             // the full list only when the user opens it.
-            // en-US is guaranteed by Speech on supported iOS devices and is a
-            // valid Picker tag until Settings lazily resolves a closer locale.
-            speechLocaleIdentifier = "en-US"
+            // zh-CN is the default for this Chinese build and is a valid
+            // Picker tag until Settings lazily resolves a closer locale.
+            speechLocaleIdentifier = "zh-CN"
             defaults.set(speechLocaleIdentifier, forKey: Key.speechLocale)
         }
 
@@ -122,10 +122,10 @@ final class AppModel {
     }
 
     private static let sampleScript = """
-    Welcome to Textream for iPhone. [smile]
+    欢迎使用 iPhone 版 Textream。[微笑]
 
-    Read naturally and Textream follows every word you say. Switch to Classic for steady auto-scrolling, or Voice-Activated to move only while you speak.
+    自然朗读即可，Textream 会跟随你说的每一个字。也可以切换到匀速滚动，让稿子平稳地自动滚动；或切换到声控滚动，只在你说话时移动。
 
-    In Record mode, your camera stays full screen while this script floats above it. Tap the red record button when you are ready. [pause]
+    在录制模式下，相机画面全屏显示，稿子会浮在画面上方。准备好后，点一下红色录制按钮就可以开始了。[停顿]
     """
 }
