@@ -48,11 +48,11 @@ enum SavedRecordingsDeleteError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .photosAccessDenied:
-            "Allow full Photos access to delete Textream recordings."
+            "请允许完全访问相册，以删除 Textream 录制的视频。"
         case .recordingsUnavailable:
-            "The selected recordings are no longer available in Photos."
+            "所选录制视频在相册中已不存在。"
         case .deletionFailed(let detail):
-            "The recordings could not be deleted: \(detail)"
+            "无法删除录制视频：\(detail)"
         }
     }
 }
@@ -67,15 +67,15 @@ enum SavedRecordingsEditError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .photosAccessDenied:
-            "Allow Photos access to save an edited copy of this recording."
+            "请允许访问相册，以保存这段录制的编辑副本。"
         case .recordingUnavailable:
-            "This recording is no longer available in Photos."
+            "这段录制在相册中已不存在。"
         case .exportUnavailable:
-            "This recording could not be prepared for editing."
+            "无法准备这段录制进行编辑。"
         case .nativeEditorUnavailable:
-            "This video cannot be edited with the Photos editor."
+            "这段视频无法使用相册编辑器编辑。"
         case .saveFailed(let detail):
-            "The edited recording could not be saved: \(detail)"
+            "无法保存编辑后的录制：\(detail)"
         }
     }
 }
@@ -293,7 +293,7 @@ final class SavedRecordingsStore {
 
     func saveEditedRecording(at videoURL: URL) async throws -> SavedRecording {
         guard isEditing, !isDeleting, !isLoading else {
-            throw SavedRecordingsEditError.saveFailed("No recording is being edited.")
+            throw SavedRecordingsEditError.saveFailed("当前没有正在编辑的录制。")
         }
         defer { finishEditing() }
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -477,7 +477,7 @@ final class SavedRecordingsStore {
                 } else {
                     continuation.resume(
                         throwing: SavedRecordingsEditError.saveFailed(
-                            "Photos did not create the edited recording."
+                            "相册未能创建编辑后的录制。"
                         )
                     )
                 }
@@ -485,7 +485,7 @@ final class SavedRecordingsStore {
         }
         guard let identifier = identifierBox.load() else {
             throw SavedRecordingsEditError.saveFailed(
-                "Photos did not return the new recording identifier."
+                "相册未返回新录制的标识符。"
             )
         }
         return identifier
@@ -529,7 +529,7 @@ final class SavedRecordingsStore {
                     } else {
                         continuation.resume(
                             throwing: SavedRecordingsDeleteError.deletionFailed(
-                                "Photos did not delete the recordings."
+                                "相册未能删除这些录制。"
                             )
                         )
                     }
