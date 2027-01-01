@@ -53,15 +53,21 @@ struct CameraRotationState {
 
 struct CameraPreview: UIViewRepresentable {
     let controller: CaptureController
+    var captureButtonEnabled = false
+    var onCaptureButton: (() -> Void)?
 
     func makeUIView(context: Context) -> CameraPreviewView {
         let view = CameraPreviewView()
         view.configure(controller: controller)
+        view.captureButtonEnabled = captureButtonEnabled
+        view.onCaptureButton = onCaptureButton
         return view
     }
 
     func updateUIView(_ view: CameraPreviewView, context: Context) {
         view.configure(controller: controller)
+        view.captureButtonEnabled = captureButtonEnabled
+        view.onCaptureButton = onCaptureButton
         view.refreshRotation()
     }
 }
@@ -82,6 +88,11 @@ final class CameraPreviewView: UIView {
     /// An `AVCaptureDeviceDirectionCoordinator` on iOS 27.1 and later.
     private var directionCoordinator: AnyObject?
     private var cameraFacing = CameraFacing()
+    private var captureEventInteraction: AVCaptureEventInteraction?
+    var onCaptureButton: (() -> Void)?
+    var captureButtonEnabled = false {
+        didSet { captureEventInteraction?.isEnabled = captureButtonEnabled }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -111,7 +122,29 @@ final class CameraPreviewView: UIView {
         }
         installDirectionCoordinatorIfPossible()
         installRotationCoordinatorIfPossible()
+        installCaptureEventInteractionIfNeeded()
         refreshRotation()
+    }
+
+    /// Volume buttons toggle recording like the stock Camera app. Primary is
+    /// volume down, secondary is volume up; both trigger the same action.
+    /// Attached to the preview view itself so the system routes hardware
+    /// capture events to it while the capture session is running.
+    private func installCaptureEventInteractionIfNeeded() {
+        guard captureEventInteraction == nil else { return }
+        let interaction = AVCaptureEventInteraction(
+            primary: { [weak self] event in
+                guard event.phase == .ended else { return }
+                self?.onCaptureButton?()
+            },
+            secondary: { [weak self] event in
+                guard event.phase == .ended else { return }
+                self?.onCaptureButton?()
+            }
+        )
+        interaction.isEnabled = captureButtonEnabled
+        captureEventInteraction = interaction
+        addInteraction(interaction)
     }
 
     func configure(controller: CaptureController) {
