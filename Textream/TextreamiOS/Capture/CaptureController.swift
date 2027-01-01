@@ -145,6 +145,10 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
     @ObservationIgnored private var configurationGeneration = 0
     @ObservationIgnored private var stopRequested = false
     @ObservationIgnored private var recordingAttemptURL: URL?
+    /// When set before `startRecording()`, the finished file is handed to
+    /// this closure instead of being saved to Photos (segment recording).
+    @ObservationIgnored var onRecordingFinished: ((URL, TimeInterval) -> Void)?
+    @ObservationIgnored private var discardNextRecording = false
     @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private let idleTimerCoordinator = PromptSessionIdleTimerCoordinator.shared
     @ObservationIgnored private let recordingIdleTimerOwner = UUID()
@@ -376,6 +380,15 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         }
     }
 
+    /// Stops the in-progress recording and deletes its file on finish
+    /// instead of saving or handing it back (re-record current segment).
+    func discardCurrentRecording() {
+        guard isRecording else { return }
+        discardNextRecording = true
+        onRecordingFinished = nil
+        stopRecording()
+    }
+
     func retrySaving() async {
         guard recordingState == .idle, let failedRecordingURL else { return }
         recordingState = .saving
@@ -465,18 +478,38 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
             if !recordingSucceeded, let errorDescription {
                 self.recordingState = .idle
                 self.errorMessage = CaptureIssue.saveFailed(errorDescription).localizedDescription
+                self.onRecordingFinished = nil
+                self.discardNextRecording = false
+                try? FileManager.default.removeItem(at: outputFileURL)
+                self.endBackgroundTask()
+                return
+            }
+            if self.discardNextRecording {
+                self.discardNextRecording = false
+                self.onRecordingFinished = nil
+                self.recordingState = .idle
                 try? FileManager.default.removeItem(at: outputFileURL)
                 self.endBackgroundTask()
                 return
             }
             self.recordingState = .saving
             self.beginBackgroundTaskIfNeeded()
+            if let handler = self.onRecordingFinished {
+                self.onRecordingFinished = nil
+                let duration = await Self.videoDuration(at: outputFileURL)
+                self.recordingState = .idle
+                self.endBackgroundTask()
+                handler(outputFileURL, duration)
+                return
+            }
             await self.persistRecording(at: outputFileURL)
         }
     }
 
     private func failRecordingStart(for url: URL, message: String) {
         guard recordingAttemptURL?.standardizedFileURL == url.standardizedFileURL else { return }
+        onRecordingFinished = nil
+        discardNextRecording = false
         recordingAttemptURL = nil
         stopRequested = false
         recordingState = .idle
@@ -746,13 +779,16 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         return status == .authorized || status == .limited
     }
 
-    private func persistRecording(at url: URL) async {
+    /// Saves an already-finished video file to Photos and updates the
+    /// saved-recording UI state. Does not delete the file; the caller owns
+    /// cleanup. Used by normal recording and by segment finishing.
+    @discardableResult
+    func saveFinishedVideo(at url: URL, message: String = "已保存到相册") async -> Bool {
         do {
             let thumbnail = await Self.makeVideoThumbnail(at: url)
             let duration = await Self.videoDuration(at: url)
             let assetIdentifier = try await Self.saveVideoToPhotos(url)
-            failedRecordingURL = nil
-            lastSavedMessage = "已保存到相册"
+            lastSavedMessage = message
             savedRecordingsStore.remember(assetIdentifier: assetIdentifier)
             lastSavedRecording = SavedRecording(
                 assetIdentifier: assetIdentifier,
@@ -760,10 +796,20 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
                 createdAt: Date(),
                 duration: duration
             )
-            try? FileManager.default.removeItem(at: url)
+            return true
         } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func persistRecording(at url: URL) async {
+        if await saveFinishedVideo(at: url) {
+            failedRecordingURL = nil
+            try? FileManager.default.removeItem(at: url)
+        } else {
             failedRecordingURL = url
-            errorMessage = "\(error.localizedDescription) 录制已保留，你可以重试。"
+            errorMessage = "\(errorMessage ?? "保存失败。") 录制已保留，你可以重试。"
         }
         recordingState = .idle
         endBackgroundTask()
@@ -879,6 +925,15 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
             values.isExcludedFromBackup = true
             try? directory.setResourceValues(values)
         }
+        return directory
+    }
+
+    /// Segment files live in a subfolder so the pending-recording recovery
+    /// scan (top level only) never mistakes a segment for a failed save.
+    nonisolated static func segmentRecordingsDirectory() throws -> URL {
+        let directory = try pendingRecordingsDirectory(createIfNeeded: true)
+            .appendingPathComponent("Segments", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }
 
