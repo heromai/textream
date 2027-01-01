@@ -411,9 +411,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Textream;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Fatih Kadir Akın";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Textream lets nearby devices view or control your teleprompter over your local network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Textream needs microphone access to listen to your speech and highlight words as you read them.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Textream uses Apple's speech-recognition service to follow along as you read and highlight the current word. Microphone audio may be processed by Apple.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Textream 可让附近的设备通过本地网络查看或控制你的提词器。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Textream 需要使用麦克风来聆听你的朗读，并高亮你正在读的字词。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Textream 使用 Apple 的语音识别服务跟随你的朗读并高亮当前字词。麦克风音频可能会由 Apple 处理。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -452,9 +452,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Textream;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Fatih Kadir Akın";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Textream lets nearby devices view or control your teleprompter over your local network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Textream needs microphone access to listen to your speech and highlight words as you read them.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Textream uses Apple's speech-recognition service to follow along as you read and highlight the current word. Microphone audio may be processed by Apple.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Textream 可让附近的设备通过本地网络查看或控制你的提词器。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Textream 需要使用麦克风来聆听你的朗读，并高亮你正在读的字词。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Textream 使用 Apple 的语音识别服务跟随你的朗读并高亮当前字词。麦克风音频可能会由 Apple 处理。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -553,9 +553,9 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Fatih Kadir Akın";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Textream lets nearby devices view or control your teleprompter over your local network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Textream needs microphone access to listen to your speech and highlight words as you read them.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Textream uses Apple's speech-recognition service to follow along as you read and highlight the current word. Microphone audio may be processed by Apple.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Textream 可让附近的设备通过本地网络查看或控制你的提词器。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Textream 需要使用麦克风来聆听你的朗读，并高亮你正在读的字词。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Textream 使用 Apple 的语音识别服务跟随你的朗读并高亮当前字词。麦克风音频可能会由 Apple 处理。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
