@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaPlayer
 import SwiftUI
 
 struct PromptSessionView: View {
@@ -270,6 +271,18 @@ struct PromptSessionView: View {
                 OuterDisplayPromptView(controller: controller, settings: displaySettings)
             }
         )
+        // Volume buttons toggle recording like the stock Camera app.
+        .background(
+            VolumeButtonObserverView(
+                isEnabled: controller.configuration.sessionMode == .record
+                    && isPromptSessionVisible
+                    && !isShowingSavedRecordings
+            ) {
+                Task { await controller.toggleRecording() }
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+        )
         .onChange(of: displaySettings) { _, settings in
             onDisplaySettingsChanged(settings)
         }
@@ -334,13 +347,7 @@ struct PromptSessionView: View {
     @ViewBuilder
     private var stageBackground: some View {
         if controller.showsCamera, controller.captureController.isCameraAvailable {
-            CameraPreview(
-                controller: controller.captureController,
-                captureButtonEnabled: controller.configuration.sessionMode == .record
-                    && isPromptSessionVisible
-                    && !isShowingSavedRecordings,
-                onCaptureButton: { Task { await controller.toggleRecording() } }
-            )
+            CameraPreview(controller: controller.captureController)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
                 .accessibilityIdentifier("cameraPreview")
@@ -1147,3 +1154,91 @@ private struct RecordSideControlSymbol: View {
 }
 
 
+/// Detects volume-button presses by observing the system output volume and
+/// resetting it to the middle after each press, the classic camera-app
+/// technique. AVCaptureEventInteraction did not deliver events in this app,
+/// so this uses KVO on AVAudioSession.outputVolume plus a hidden
+/// MPVolumeView, which also suppresses the system volume HUD.
+private struct VolumeButtonObserverView: UIViewRepresentable {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    final class Coordinator: NSObject {
+        var action: () -> Void = {}
+        var isEnabled = false
+        private var observation: NSKeyValueObservation?
+        private weak var volumeSlider: UISlider?
+        private var isResetting = false
+        private var lastTrigger = Date.distantPast
+        private let targetVolume: Float = 0.5
+
+        func start(volumeView: MPVolumeView) {
+            volumeSlider = volumeView.subviews.compactMap { $0 as? UISlider }.first
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(
+                .playAndRecord,
+                mode: .videoRecording,
+                options: [.defaultToSpeaker, .allowBluetoothHFP]
+            )
+            try? session.setActive(true)
+            resetVolume()
+            observation = session.observe(\.outputVolume, options: [.new]) { [weak self] _, change in
+                guard let self, let volume = change.newValue else { return }
+                DispatchQueue.main.async { self.handle(volume: volume) }
+            }
+        }
+
+        func stop() {
+            observation?.invalidate()
+            observation = nil
+        }
+
+        func setEnabled(_ enabled: Bool) {
+            isEnabled = enabled
+            if enabled { resetVolume() }
+        }
+
+        private func handle(volume: Float) {
+            guard isEnabled, !isResetting else { return }
+            guard abs(volume - targetVolume) > 0.01 else { return }
+            let now = Date()
+            guard now.timeIntervalSince(lastTrigger) > 0.4 else {
+                resetVolume()
+                return
+            }
+            lastTrigger = now
+            action()
+            resetVolume()
+        }
+
+        private func resetVolume() {
+            isResetting = true
+            volumeSlider?.setValue(targetVolume, animated: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                self?.isResetting = false
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 10, height: 10))
+        view.showsVolumeSlider = true
+        view.isUserInteractionEnabled = false
+        context.coordinator.action = action
+        context.coordinator.isEnabled = isEnabled
+        // The slider only exists after the view enters a window; start then.
+        DispatchQueue.main.async { context.coordinator.start(volumeView: view) }
+        return view
+    }
+
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {
+        context.coordinator.action = action
+        context.coordinator.setEnabled(isEnabled)
+    }
+
+    static func dismantleUIView(_ uiView: MPVolumeView, coordinator: Coordinator) {
+        coordinator.stop()
+    }
+}
