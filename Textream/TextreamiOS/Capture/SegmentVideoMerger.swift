@@ -41,32 +41,52 @@ enum SegmentVideoMerger {
         var cursor = CMTime.zero
         var isFirstSegment = true
         for url in segmentURLs {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw SegmentMergeError.exportFailed("段落文件不存在：\(url.lastPathComponent)")
+            }
             let asset = AVURLAsset(url: url)
             let videoTracks = try await asset.loadTracks(withMediaType: .video)
             guard let videoTrack = videoTracks.first else {
                 throw SegmentMergeError.missingVideoTrack
             }
-            let duration = try await videoTrack.load(.timeRange).duration
-            guard duration.isNumeric, duration > .zero else { continue }
-            let timeRange = CMTimeRange(start: .zero, duration: duration)
-
-            try compositionVideoTrack.insertTimeRange(timeRange, of: videoTrack, at: cursor)
+            // Track timeRange duration can be indefinite for freshly recorded
+            // .mov files; the asset duration is reliable.
+            let assetDuration = try await asset.load(.duration)
+            let trackRange = try await videoTrack.load(.timeRange)
+            var duration = assetDuration
+            if !duration.isNumeric || duration <= .zero {
+                duration = trackRange.duration
+            }
+            guard duration.isNumeric, duration > .zero else {
+                throw SegmentMergeError.exportFailed(
+                    "读不到段落时长（asset=\(assetDuration.seconds)，track=\(trackRange.duration.seconds)）。"
+                )
+            }
+            if trackRange.duration.isNumeric, trackRange.duration > .zero {
+                duration = min(duration, trackRange.duration)
+            }
+            let insertStart = trackRange.start.isNumeric ? trackRange.start : .zero
+            try compositionVideoTrack.insertTimeRange(
+                CMTimeRange(start: insertStart, duration: duration),
+                of: videoTrack,
+                at: cursor
+            )
             if isFirstSegment {
                 compositionVideoTrack.preferredTransform =
                     try await videoTrack.load(.preferredTransform)
                 isFirstSegment = false
             }
-
             if let compositionAudioTrack {
                 let audioTracks = try await asset.loadTracks(withMediaType: .audio)
                 if let audioTrack = audioTracks.first {
-                    let audioDuration = try await audioTrack.load(.timeRange).duration
-                    let audioRange = CMTimeRange(
-                        start: .zero,
-                        duration: min(duration, audioDuration)
-                    )
+                    let audioRange = try await audioTrack.load(.timeRange)
+                    var audioDuration = duration
+                    if audioRange.duration.isNumeric, audioRange.duration > .zero {
+                        audioDuration = min(duration, audioRange.duration)
+                    }
+                    let audioStart = audioRange.start.isNumeric ? audioRange.start : .zero
                     try compositionAudioTrack.insertTimeRange(
-                        audioRange,
+                        CMTimeRange(start: audioStart, duration: audioDuration),
                         of: audioTrack,
                         at: cursor
                     )
