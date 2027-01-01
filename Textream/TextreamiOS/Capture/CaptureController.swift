@@ -795,61 +795,18 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         return configuredVideoDevice
     }
 
-    /// Picks a device format matching the requested resolution (preferring
-    /// the slowest format that still reaches 30 fps, so frame duration can
-    /// be pinned to 1/30) and switches the session to `.inputPriority`.
-    /// Falls back to the resolution's session preset when nothing matches.
-    /// Must be called on the session queue, inside a configuration block
-    /// when the session is already running.
+    /// Applies the requested resolution via session preset only.
+    /// Picking a raw device format (inputPriority + pinned frame duration)
+    /// made speech following lag, so stay on the standard presets the
+    /// original app used: .hd1280x720 for 720P, .high for 1080P.
     nonisolated private static func applyVideoResolution(
         _ resolution: CaptureVideoResolution,
         to device: AVCaptureDevice,
         session: AVCaptureSession
     ) {
-        let target = resolution.dimensions
-        let candidates = device.formats.filter { format in
-            let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-            return dimensions.width == target.width
-                && dimensions.height == target.height
-                && format.videoSupportedFrameRateRanges.contains {
-                    $0.maxFrameRate >= 30
-                }
-        }
-        let format = candidates.min { first, second in
-            let firstRate = first.videoSupportedFrameRateRanges
-                .map { $0.maxFrameRate }.max() ?? 0
-            let secondRate = second.videoSupportedFrameRateRanges
-                .map { $0.maxFrameRate }.max() ?? 0
-            return firstRate < secondRate
-        }
-        guard let format else {
-            let preset = resolution.fallbackPreset
-            if session.canSetSessionPreset(preset) {
-                session.sessionPreset = preset
-            }
-            return
-        }
-        do {
-            try device.lockForConfiguration()
-        } catch {
-            let preset = resolution.fallbackPreset
-            if session.canSetSessionPreset(preset) {
-                session.sessionPreset = preset
-            }
-            return
-        }
-        defer { device.unlockForConfiguration() }
-        if session.canSetSessionPreset(.inputPriority) {
-            session.sessionPreset = .inputPriority
-        }
-        device.activeFormat = format
-        let supports30 = format.videoSupportedFrameRateRanges.contains {
-            $0.minFrameRate <= 30 && $0.maxFrameRate >= 30
-        }
-        if supports30 {
-            let frameDuration = CMTime(value: 1, timescale: 30)
-            device.activeVideoMinFrameDuration = frameDuration
-            device.activeVideoMaxFrameDuration = frameDuration
+        let preset = resolution.fallbackPreset
+        if session.canSetSessionPreset(preset) {
+            session.sessionPreset = preset
         }
     }
 
