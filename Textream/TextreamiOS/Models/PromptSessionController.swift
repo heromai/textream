@@ -96,8 +96,9 @@ final class PromptSessionController {
         let splitSegments = configuration.sessionMode == .record
             ? Self.splitScriptIntoSegments(configuration.script)
             : []
-        segments = splitSegments.count >= 2 ? splitSegments : []
-        prompt = segments.first?.prompt ?? PromptScript(configuration.script)
+        let activeSegments = splitSegments.count >= 2 ? splitSegments : []
+        segments = activeSegments
+        prompt = activeSegments.first?.prompt ?? PromptScript(configuration.script)
         showsCamera = configuration.usesCamera
         let initialScrollSpeed = min(
             PromptScrollSpeedAdjustment.maximumSpeed,
