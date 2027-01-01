@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CoreMedia
 import Foundation
 import Observation
 import Photos
@@ -42,6 +43,42 @@ enum CaptureRecordingState: Equatable {
     /// with the fullscreen prompter, so overlapping owners restore safely.
     var preventsIdleSleep: Bool {
         self == .starting || self == .recording
+    }
+}
+
+/// User-selectable recording resolution (720P / 1080P), persisted across
+/// launches. Applied by picking a matching device format; see
+/// `applyVideoResolution(_:to:session:)`.
+enum CaptureVideoResolution: Int, CaseIterable, Identifiable, Hashable {
+    case p720 = 720
+    case p1080 = 1080
+
+    var id: Int { rawValue }
+    var label: String { "\(rawValue)P" }
+
+    var dimensions: (width: Int32, height: Int32) {
+        switch self {
+        case .p720: (1280, 720)
+        case .p1080: (1920, 1080)
+        }
+    }
+
+    /// Session preset used when no device format matches `dimensions`.
+    var fallbackPreset: AVCaptureSession.Preset {
+        switch self {
+        case .p720: .hd1280x720
+        case .p1080: .high
+        }
+    }
+
+    static let defaultsKey = "ios.captureVideoResolution"
+
+    static func load(from defaults: UserDefaults = .standard) -> CaptureVideoResolution {
+        CaptureVideoResolution(rawValue: defaults.integer(forKey: defaultsKey)) ?? .p1080
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(rawValue, forKey: Self.defaultsKey)
     }
 }
 
@@ -104,6 +141,8 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
     private(set) var lastSavedRecording: SavedRecording?
     private(set) var isSwitchingCamera = false
     private(set) var isAudioAnalysisEnabled = false
+    private(set) var videoResolution = CaptureVideoResolution.load()
+    private(set) var isApplyingVideoResolution = false
 
     @ObservationIgnored let savedRecordingsStore = SavedRecordingsStore()
 
@@ -143,6 +182,11 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
     /// Name of the microphone currently feeding the session, for the UI.
     private(set) var activeMicrophoneName: String?
     @ObservationIgnored private var configurationGeneration = 0
+    /// Last `prepare(...)` parameters, so a resolution change can
+    /// reconfigure the session exactly as it was prepared.
+    @ObservationIgnored private var preparedCameraEnabled = false
+    @ObservationIgnored private var preparedAudioEnabled = false
+    @ObservationIgnored private var preparedAudioAnalysisEnabled = false
     @ObservationIgnored private var stopRequested = false
     @ObservationIgnored private var recordingAttemptURL: URL?
     /// When set before `startRecording()`, the finished file is handed to
@@ -174,6 +218,9 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         audioAnalysisEnabled: Bool,
         cameraRequired: Bool = false
     ) async -> Bool {
+        preparedCameraEnabled = cameraEnabled
+        preparedAudioEnabled = audioEnabled
+        preparedAudioAnalysisEnabled = audioAnalysisEnabled
         configurationGeneration &+= 1
         let generation = configurationGeneration
         errorMessage = nil
@@ -233,6 +280,11 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         }
 
         guard generation == configurationGeneration, !Task.isCancelled else { return false }
+        // Remember the effective (post-permission) parameters for later
+        // resolution-change reconfigures.
+        preparedCameraEnabled = mayUseCamera
+        preparedAudioEnabled = mayUseAudio
+        preparedAudioAnalysisEnabled = mayAnalyzeAudio
         let configured = await configureAndStart(
             cameraEnabled: mayUseCamera,
             audioEnabled: mayUseAudio,
@@ -263,10 +315,34 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         return ready
     }
 
+    /// Persists the chosen resolution and, when a camera session is live,
+    /// reconfigures it so the new format takes effect immediately.
+    /// Recording must be idle; the UI disables the picker while recording.
+    func setVideoResolution(_ resolution: CaptureVideoResolution) async {
+        guard resolution != videoResolution,
+              recordingState == .idle,
+              !isSwitchingCamera,
+              !isApplyingVideoResolution else { return }
+        videoResolution = resolution
+        resolution.save()
+        guard preparedCameraEnabled, isSessionRunning else { return }
+        isApplyingVideoResolution = true
+        defer { isApplyingVideoResolution = false }
+        configurationGeneration &+= 1
+        _ = await configureAndStart(
+            cameraEnabled: preparedCameraEnabled,
+            audioEnabled: preparedAudioEnabled,
+            audioAnalysisEnabled: preparedAudioAnalysisEnabled,
+            generation: configurationGeneration
+        )
+    }
+
     func switchCamera() {
-        guard recordingState == .idle, isCameraAvailable, !isSwitchingCamera else { return }
+        guard recordingState == .idle, isCameraAvailable, !isSwitchingCamera,
+              !isApplyingVideoResolution else { return }
         isSwitchingCamera = true
         let target: AVCaptureDevice.Position = cameraPosition == .front ? .back : .front
+        let resolution = videoResolution
         sessionQueue.async { [weak self] in
             guard let self else { return }
             guard let device = Self.cameraDevice(position: target),
@@ -281,6 +357,7 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
             if self.session.canAddInput(newInput) {
                 self.session.addInput(newInput)
                 self.videoInput = newInput
+                Self.applyVideoResolution(resolution, to: device, session: self.session)
                 self.applyMovieConnectionSettings()
                 self.session.commitConfiguration()
                 Task { @MainActor [weak self] in
@@ -291,6 +368,11 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
             } else {
                 if let previousInput, self.session.canAddInput(previousInput) {
                     self.session.addInput(previousInput)
+                    Self.applyVideoResolution(
+                        resolution,
+                        to: previousInput.device,
+                        session: self.session
+                    )
                 }
                 self.session.commitConfiguration()
                 Task { @MainActor [weak self] in self?.isSwitchingCamera = false }
@@ -473,6 +555,10 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
                 return
             }
             self.recordingAttemptURL = nil
+            // The recorded file reports indefinite (nan) duration, so hand
+            // back the wall-clock elapsed time measured while recording.
+            let recordedDuration = self.recordingStartedAt
+                .map { Date().timeIntervalSince($0) } ?? self.elapsedRecordingTime
             self.stopElapsedTimer()
             self.stopRequested = false
             if !recordingSucceeded, let errorDescription {
@@ -496,10 +582,9 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
             self.beginBackgroundTaskIfNeeded()
             if let handler = self.onRecordingFinished {
                 self.onRecordingFinished = nil
-                let duration = await Self.videoDuration(at: outputFileURL)
                 self.recordingState = .idle
                 self.endBackgroundTask()
-                handler(outputFileURL, duration)
+                handler(outputFileURL, max(0, recordedDuration))
                 return
             }
             await self.persistRecording(at: outputFileURL)
@@ -556,6 +641,7 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         }
 
         let requestedPosition = cameraPosition
+        let requestedResolution = videoResolution
         let result: Result<(AVCaptureDevice?, Bool), Error> = await withCheckedContinuation { continuation in
             sessionQueue.async { [weak self] in
                 guard let self else {
@@ -567,7 +653,8 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
                         cameraEnabled: cameraEnabled,
                         audioEnabled: audioEnabled,
                         audioAnalysisEnabled: audioAnalysisEnabled,
-                        cameraPosition: requestedPosition
+                        cameraPosition: requestedPosition,
+                        videoResolution: requestedResolution
                     )
                     if !self.session.isRunning, cameraEnabled || audioEnabled {
                         self.session.startRunning()
@@ -631,13 +718,17 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         cameraEnabled: Bool,
         audioEnabled: Bool,
         audioAnalysisEnabled: Bool,
-        cameraPosition: AVCaptureDevice.Position
+        cameraPosition: AVCaptureDevice.Position,
+        videoResolution: CaptureVideoResolution
     ) throws -> AVCaptureDevice? {
         if session.isRunning { session.stopRunning() }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
-        if session.canSetSessionPreset(.high) { session.sessionPreset = .high }
+        let fallbackPreset = videoResolution.fallbackPreset
+        if session.canSetSessionPreset(fallbackPreset) {
+            session.sessionPreset = fallbackPreset
+        }
         audioDataOutput.setSampleBufferDelegate(nil, queue: nil)
         for input in session.inputs { session.removeInput(input) }
         for output in session.outputs { session.removeOutput(output) }
@@ -693,8 +784,73 @@ final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDel
             session.automaticallyConfiguresApplicationAudioSession = true
             session.configuresApplicationAudioSessionForBluetoothHighQualityRecording = true
         }
+        if let configuredVideoDevice {
+            Self.applyVideoResolution(
+                videoResolution,
+                to: configuredVideoDevice,
+                session: session
+            )
+        }
         applyMovieConnectionSettings()
         return configuredVideoDevice
+    }
+
+    /// Picks a device format matching the requested resolution (preferring
+    /// the slowest format that still reaches 30 fps, so frame duration can
+    /// be pinned to 1/30) and switches the session to `.inputPriority`.
+    /// Falls back to the resolution's session preset when nothing matches.
+    /// Must be called on the session queue, inside a configuration block
+    /// when the session is already running.
+    nonisolated private static func applyVideoResolution(
+        _ resolution: CaptureVideoResolution,
+        to device: AVCaptureDevice,
+        session: AVCaptureSession
+    ) {
+        let target = resolution.dimensions
+        let candidates = device.formats.filter { format in
+            let dimensions = CMFormatDescriptionGetDimensions(format.formatDescription)
+            return dimensions.width == target.width
+                && dimensions.height == target.height
+                && format.videoSupportedFrameRateRanges.contains {
+                    $0.maxFrameRate >= 30
+                }
+        }
+        let format = candidates.min { first, second in
+            let firstRate = first.videoSupportedFrameRateRanges
+                .map(\.maxFrameRate).max() ?? 0
+            let secondRate = second.videoSupportedFrameRateRanges
+                .map(\.maxFrameRate).max() ?? 0
+            return firstRate < secondRate
+        }
+        guard let format else {
+            let preset = resolution.fallbackPreset
+            if session.canSetSessionPreset(preset) {
+                session.sessionPreset = preset
+            }
+            return
+        }
+        do {
+            try device.lockForConfiguration()
+        } catch {
+            let preset = resolution.fallbackPreset
+            if session.canSetSessionPreset(preset) {
+                session.sessionPreset = preset
+            }
+            return
+        }
+        defer { device.unlockForConfiguration() }
+        if session.canSetSessionPreset(.inputPriority) {
+            session.sessionPreset = .inputPriority
+        }
+        device.activeFormat = format
+        let supports30 = format.videoSupportedFrameRateRanges.contains {
+            $0.minFrameRate <= 30 && $0.maxFrameRate >= 30
+        }
+        if supports30 {
+            let frameDuration = CMTime(value: 1, timescale: 30)
+            device.activeVideoMinFrameDuration = frameDuration
+            device.activeVideoMaxFrameDuration = frameDuration
+        }
     }
 
     nonisolated static func shouldInstallAudioAnalysisOutput(
