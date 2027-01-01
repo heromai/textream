@@ -137,11 +137,11 @@ struct TextreamiOSApp: App {
     private static func promptPreviewConfiguration() -> PromptSessionConfiguration {
         PromptSessionConfiguration(
             script: """
-            Stay on script. Keep eye contact. [smile]
+            照着稿子读，保持眼神交流。[微笑]
 
-            Textream follows every word you say and keeps the last spoken line close to the camera.
+            Textream 会跟随你说的每一个字，并让刚读完的那一行靠近镜头。
 
-            Read naturally, speak confidently, and never lose your place.
+            自然朗读，自信表达，再也不会读串行。
             """,
             sessionMode: .read,
             cameraEnabled: false,
@@ -156,7 +156,7 @@ struct TextreamiOSApp: App {
             cueColor: .blue,
             cueBrightness: .medium,
             overlayOpacity: 0.52,
-            speechLocaleIdentifier: "en-US"
+            speechLocaleIdentifier: "zh-CN"
         )
     }
     #endif
