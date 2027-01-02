@@ -49,6 +49,39 @@ struct PromptSessionView: View {
                 sessionMode: controller.configuration.sessionMode,
                 viewportSize: geometry.size
             )
+            // Narrow near-camera column for portrait recording: a full-width
+            // script makes the eyes sweep left/right, which reads as
+            // "reading" on camera. Record mode therefore uses a centered
+            // column ~56% of the stage width pinned near the front camera,
+            // with a mask that only keeps about three lines visible.
+            // Read mode and landscape keep the original full-width layout.
+            let isNarrowPrompt = controller.configuration.sessionMode == .record
+                && foldLayout == nil
+                && stageSize.height > stageSize.width
+            let narrowColumnWidth = stageSize.width * 0.56
+            let baseFontSize = responsiveFontSize(
+                isLandscape: stageSize.width > stageSize.height
+            )
+            // Enlarge one notch over the setting, but cap the size so the
+            // narrow column still fits about seven Chinese characters per
+            // line; otherwise large presets would break every few characters.
+            let promptFontSize = isNarrowPrompt
+                ? min(baseFontSize * 1.15, narrowColumnWidth / 7)
+                : baseFontSize
+            // Line pitch in PromptTextView is font lineHeight (~1.21x size)
+            // plus lineSpacing (0.28x size); 1.49x is a close estimate used
+            // only for mask placement and anchor clearance.
+            let narrowLinePitch = promptFontSize * 1.49
+            // The centered column never reaches the corner buttons, so the
+            // anchor only needs safe-area clearance plus one line pitch:
+            // the current line sits one pitch below the top, leaving room
+            // for the previous line above it, close to the front camera.
+            let narrowTopClearance = max(geometry.safeAreaInsets.top, 44)
+                + narrowLinePitch
+            // Mirrors PromptReadingAnchorLayout for .nearCamera:
+            // clearance + overlayGap (12) + half the font lineHeight.
+            let narrowAnchorY = narrowTopClearance + 12 + promptFontSize * 0.6
+            let narrowSideInset = max(0, (stageSize.width - narrowColumnWidth) / 2)
             ZStack {
                 ZStack {
                     stageBackground
@@ -63,9 +96,7 @@ struct PromptSessionView: View {
                         prompt: controller.prompt,
                         highlightedCharacterCount: controller.effectiveCharacterCount,
                         font: controller.configuration.fontFamily.uiFont(
-                            size: responsiveFontSize(
-                                isLandscape: stageSize.width > stageSize.height
-                            ),
+                            size: promptFontSize,
                             weight: .semibold
                         ),
                         textColor: controller.configuration.textColor.uiColor,
@@ -75,18 +106,32 @@ struct PromptSessionView: View {
                         wordTracking: controller.configuration.followMode == .wordTracking,
                         continuousWordProgress: controller.continuousWordProgress,
                         allowsHorizontalSpeedAdjustment: controller.canAdjustScrollSpeed,
-                        readingPosition: displaySettings.readingPosition,
-                        topOverlayClearance: max(
-                            geometry.safeAreaInsets.top,
-                            closeControlMaxY
-                        ),
+                        // The narrow column only works with the current line
+                        // pinned near the camera, whatever the saved setting.
+                        readingPosition: isNarrowPrompt
+                            ? .nearCamera
+                            : displaySettings.readingPosition,
+                        topOverlayClearance: isNarrowPrompt
+                            ? narrowTopClearance
+                            : max(
+                                geometry.safeAreaInsets.top,
+                                closeControlMaxY
+                            ),
                         // Controls on the far side of a fold never cover the text.
                         bottomOverlayClearance: foldLayout == nil ? bottomControlOverlayHeight : 0,
+                        // Large symmetric insets are what actually narrow the
+                        // column: PromptUITextView lays text out between them
+                        // and rebuilds its line anchors for the new width, so
+                        // word tracking and scroll positioning stay exact.
                         horizontalTextInsets: UIEdgeInsets(
                             top: 0,
-                            left: max(16, geometry.safeAreaInsets.leading + 12),
+                            left: isNarrowPrompt
+                                ? narrowSideInset
+                                : max(16, geometry.safeAreaInsets.leading + 12),
                             bottom: 0,
-                            right: max(16, geometry.safeAreaInsets.trailing + 12)
+                            right: isNarrowPrompt
+                                ? narrowSideInset
+                                : max(16, geometry.safeAreaInsets.trailing + 12)
                         ),
                         onWordTap: controller.jump,
                         onManualScrollBegan: controller.beginManualScroll,
@@ -110,7 +155,14 @@ struct PromptSessionView: View {
                         x: isMirrorActive ? displaySettings.mirrorAxis.scaleX : 1,
                         y: isMirrorActive ? displaySettings.mirrorAxis.scaleY : 1
                     )
-                    .mask(verticalFade)
+                    .mask(
+                        promptFadeMask(
+                            isNarrow: isNarrowPrompt,
+                            anchorY: narrowAnchorY,
+                            linePitch: narrowLinePitch,
+                            height: stageSize.height
+                        )
+                    )
                     .accessibilityHidden(isShowingMirrorSettings)
                     .accessibilityIdentifier("promptText")
                     .zIndex(0)
@@ -752,13 +804,45 @@ struct PromptSessionView: View {
         // "已保存到相册" is shown once, in bottomStatus; no banner here.
     }
 
-    private var verticalFade: some View {
-        LinearGradient(
+    /// Full-height fade for the original layout; in narrow record mode a
+    /// three-line window around the reading anchor instead: the current
+    /// line is fully opaque, the previous/next lines sit at 35%, and
+    /// everything beyond about 1.5 line pitches is hidden. Transitions fall
+    /// in the line-spacing gaps so each visible line has even brightness.
+    /// The mask is purely visual — scrolling, word tracking, tap-to-jump
+    /// and manual drag keep working on the full text underneath.
+    private func promptFadeMask(
+        isNarrow: Bool,
+        anchorY: CGFloat,
+        linePitch: CGFloat,
+        height: CGFloat
+    ) -> LinearGradient {
+        guard isNarrow, height > 0, linePitch > 0 else {
+            return LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .white, location: 0.07),
+                    .init(color: .white, location: 0.9),
+                    .init(color: .clear, location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        func location(_ y: CGFloat) -> CGFloat {
+            min(1, max(0, y / height))
+        }
+        let dimmed = Color.white.opacity(0.35)
+        return LinearGradient(
             stops: [
-                .init(color: .clear, location: 0),
-                .init(color: .white, location: 0.07),
-                .init(color: .white, location: 0.9),
-                .init(color: .clear, location: 1)
+                .init(color: .clear, location: location(anchorY - linePitch * 1.55)),
+                .init(color: dimmed, location: location(anchorY - linePitch * 1.4)),
+                .init(color: dimmed, location: location(anchorY - linePitch * 0.62)),
+                .init(color: .white, location: location(anchorY - linePitch * 0.42)),
+                .init(color: .white, location: location(anchorY + linePitch * 0.42)),
+                .init(color: dimmed, location: location(anchorY + linePitch * 0.62)),
+                .init(color: dimmed, location: location(anchorY + linePitch * 1.4)),
+                .init(color: .clear, location: location(anchorY + linePitch * 1.55))
             ],
             startPoint: .top,
             endPoint: .bottom
